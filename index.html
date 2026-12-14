@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salary JV builder</title>
+<meta name="claude:search" content="A tool that turns monthly pay registers into a Bulk JV upload file. Upload the employee report and the main and off-cycle pay registers; each employee is tagged with client contract, cost centre and cost centre 2, exceptions are fixed in place, and the balanced journal is downloaded as Excel. Laid out as a four-stop line from report to download.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111111,#eef0f3);--mute:light-dark(#5b5f66,#a2a8b3);--rule:light-dark(#e3e5e8,#262b33);--panel:light-dark(#f6f7f8,#161a21);--red:#e6261f;--blue:#0a5cff;--amber:#ffb400;--green:#00a05a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;margin:0}
+button,select,input{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:44px;padding:0 18px;border-radius:22px;border:2px solid var(--ink);background:var(--bg);font-weight:600;cursor:pointer}
+button.go{background:var(--ink);color:var(--bg)}button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,label.drop:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+select,input[type=text]{min-height:44px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);padding:0 10px;max-width:100%}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(4vw,16px)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 10px;white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:7px 10px;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mute{color:var(--mute)}.small{font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{padding-block:28px 8px}
+header h1{font-size:clamp(32px,5vw,48px);font-weight:800}
+header p{margin:8px 0 0;max-width:68ch;color:var(--mute)}
+</style>
+<header class="wrap">
+  <h1>Salary JV builder</h1>
+  <p>Pay registers in, Bulk JV out. Each employee is tagged with client contract, cost centre and cost centre 2 from the employee report. Pay registers are read in your browser only.</p>
+  <p class="small" id="saveMode"><span class="pill">Connecting to saved fixes…</span></p>
+</header>
+
+<style>
+.line{position:relative;padding-block:12px 40px}
+.line::before{content:"";position:absolute;left:calc(max(4vw,16px) + 21px);top:0;bottom:0;width:10px;border-radius:5px;background:linear-gradient(var(--red) 0 25%,var(--blue) 25% 50%,var(--amber) 50% 75%,var(--green) 75%)}
+.stop{position:relative;display:grid;grid-template-columns:52px minmax(0,1fr);gap:18px;padding-block:18px}
+.dot{width:52px;height:52px;border-radius:50%;background:var(--bg);border:10px solid var(--c);display:grid;place-items:center;font-weight:800;font-size:15px;z-index:1}
+.stop h2{font-size:clamp(22px,3vw,30px);font-weight:800;padding-top:10px}
+.stop .body{margin-top:12px;display:grid;gap:14px}
+.card{background:var(--panel);border-radius:14px;padding:16px 18px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+label.drop{display:grid;place-items:center;gap:4px;min-height:120px;border:2px dashed var(--mute);border-radius:14px;padding:18px;text-align:center;cursor:pointer;background:var(--bg)}
+label.drop.on{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,var(--bg))}
+label.drop input{position:absolute;width:1px;height:1px;opacity:0}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.fig{background:var(--panel);border-radius:14px;padding:14px 16px}
+.fig b{display:block;font-size:30px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.fig.bad b{color:var(--red)}.fig.ok b{color:var(--green)}
+.pill{display:inline-block;padding:2px 10px;border-radius:12px;font-size:13px;font-weight:600;background:var(--rule)}
+.pill.main{background:var(--blue);color:#fff}.pill.off{background:var(--amber);color:#111}.pill.warn{background:var(--red);color:#fff}
+.msg{padding:12px 16px;border-radius:12px;border-left:6px solid var(--red);background:var(--panel)}
+.msg.ok{border-color:var(--green)}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.dlrow{display:grid;gap:8px;padding-block:10px;border-bottom:1px solid var(--rule)}
+#setGrp input[type=text]{min-width:150px}
+</style>
+<main class="wrap line">
+
+  <section class="stop" style="--c:var(--red)">
+    <div class="dot">1</div>
+    <div>
+      <h2>Employee report</h2>
+      <div class="body">
+        <div class="card row" style="justify-content:space-between">
+          <div><b id="empName">Loading built-in report…</b><div class="mute small" id="empInfo"></div></div>
+          <div class="row">
+            <label class="drop" style="min-height:44px;padding:0 18px;border-style:solid;border-radius:22px" tabindex="-1">Upload new report<input type="file" id="empFile" accept=".xlsx,.xls"></label>
+            <button id="empReset" hidden>Use built-in report</button>
+          </div>
+        </div>
+        <p class="mute small" style="margin:0">Join key: pay register EmpID = CardNumber in the report. Tagging order: saved fix for the EmpID, COSTNAME, SBU + product + location, SBU team majority, business unit head, business unit rule.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="stop" style="--c:var(--blue)">
+    <div class="dot">2</div>
+    <div>
+      <h2>Pay registers</h2>
+      <div class="body">
+        <label class="drop" id="drop">
+          <b>Drop pay register files here, or choose files</b>
+          <span class="mute small">Main payroll and off-cycle registers. Each becomes its own JV number.</span>
+          <input type="file" id="regFile" accept=".xlsx,.xls" multiple>
+        </label>
+        <div id="regList"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="stop" style="--c:var(--amber)">
+    <div class="dot">3</div>
+    <div>
+      <h2>Check tagging</h2>
+      <div class="body">
+        <div class="figs" id="figs"></div>
+        <div id="sbuFix"></div>
+        <div id="exc"></div>
+        <div id="rev"></div>
+        <details class="card" id="fixBox"><summary id="fixSum">Saved fixes</summary><div class="scroll"><table class="stack" id="fixes"></table></div></details>
+        <details class="card" id="prevBox">
+          <summary>JV lines preview</summary>
+          <div class="row" style="margin:6px 0 10px"><label for="jvPick" class="small">Show</label><select id="jvPick"></select></div>
+          <div class="scroll"><table id="prev"></table></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="stop" style="--c:var(--green)">
+    <div class="dot">4</div>
+    <div>
+      <h2>Download Bulk JV, one file per group</h2>
+      <div class="body">
+        <div class="card">
+          <div id="dlList"></div>
+          <p id="dlMsg" class="small mute" style="margin:10px 0 0"></p>
+          <p class="small mute" style="margin:6px 0 0">Each file has the group's upload sheet (same columns as the October Bulk JVs), Employee tagging and Checks.</p>
+        </div>
+        <details class="card" open><summary>JV files produced (shared log)</summary><div class="scroll"><table class="stack" id="runs"></table></div></details>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<style>
+#set{border-top:10px solid var(--ink);padding-block:28px 48px}
+#set h2{font-size:28px;font-weight:800;margin-bottom:6px}
+#set details{border-bottom:1px solid var(--rule);padding-block:6px}
+#set input[type=text]{width:100%}
+#set td{padding:4px 6px}
+</style>
+<section id="set" class="wrap">
+  <h2>Settings</h2>
+  <p class="mute small" style="margin-top:0" id="setNote">Changes apply straight away and are saved with this page for everyone who uses it.</p>
+  <details open><summary>JV groups (unique code for each payroll)</summary>
+    <p class="small mute" style="margin:4px 0 8px">Each pay register is matched to a group by these words, first match from the top. You can also change the group on the register row.</p>
+    <div class="scroll"><table id="setGrp"></table></div>
+    <div class="row" style="margin:10px 0"><input type="text" id="newCode" placeholder="New group code, e.g. IDMM_B2C" style="max-width:280px"><button id="addGrp">Add group</button><span id="grpMsg" class="small mute"></span></div>
+  </details>
+  <details><summary>GL account for each pay register column</summary><div class="scroll"><table id="setComp"></table></div></details>
+  <details><summary>Process → ClientContract</summary><div class="scroll"><table id="setClient"></table></div></details>
+  <details><summary>SBU → CostCenter (used when COSTNAME is blank)</summary><div class="scroll"><table id="setSbu"></table></div></details>
+  <details><summary>Location → city</summary><div class="scroll"><table id="setLoc"></table></div></details>
+  <details><summary>COSTNAME → CostCenter and CostCenter2</summary>
+    <input type="text" id="cnFilter" placeholder="Filter COSTNAME" style="margin:8px 0">
+    <div class="scroll"><table id="setCn"></table></div></details>
+  <details><summary>COA</summary><div class="scroll"><table id="setHead"></table></div></details>
+  <div class="row" style="margin-top:16px"><button id="resetAll">Reset these settings to default</button><span class="small mute">Saved fixes for employees, SBUs and COSTNAMEs are kept.</span></div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="core.js"></script>
+<script>
+{
+const S = window.SalJV, $ = id => document.getElementById(id);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => n == null || n === '' ? '' : Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const vis = s => String(s).replace(/ /g, ' ');
+const key = s => { const b = btoa(unescape(encodeURIComponent(String(s)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); return b.slice(0, 200) || 'blank'; };
+const local = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+};
+const L = { cfg: 'saljv.cfg.v1', ov: 'saljv.overrides.v1', emp: 'saljv.emp.v1', cn: 'saljv.costname.v1', sbu: 'saljv.sbu.v1' };
+const CHUNK = 300;
+
+let BASE = null, DIMS = {cc: [], cc2: [], clients: [], accounts: {}}, SEED = [];
+let cfg = structuredClone(S.DEFAULTS);
+let overrides = {}, sbuSaved = {}, cnSaved = {}, costList = [];
+let empRows = null, empSrc = null, regs = [], result = null;
+let db = null, mode = 'loading';
+
+/* ---------- shared store (page database), with this-browser fallback ---------- */
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+const docs = snap => (snap && snap.docs ? snap.docs : []).map(d => d.data());
+
+async function loadShared() {
+  try { db = await withTimeout(window.claude ? window.claude.use('db') : Promise.resolve(null), 10000); } catch (e) { db = null; }
+  if (!db) return false;
+  try {
+    const [fx, sb, cn, st, em] = await withTimeout(Promise.all([
+      db.collection('fixes').get(), db.collection('sbu').get(), db.collection('costname').get(),
+      db.doc('settings/main').get(), db.doc('emp/meta').get()]), 15000);
+    overrides = {}; for (const d of docs(fx)) if (d.id) overrides[d.id] = {client: d.client || '', cc: d.cc || '', cc2: d.cc2 || '', name: d.name || '', at: d.at || 0};
+    sbuSaved = {}; for (const d of docs(sb)) if (d.sbu) sbuSaved[d.sbu] = d.cc || '';
+    cnSaved = {}; for (const d of docs(cn)) if (d.costname) cnSaved[d.costname] = {cc: d.cc || '', cc2: d.cc2 || ''};
+    if (st.exists && st.data().cfg) { try { applyCfg(JSON.parse(st.data().cfg)); } catch (e) {} }
+    if (em.exists) {
+      const m = em.data(), parts = [];
+      for (let i = 0; i < m.chunks; i++) { const c = await db.doc('empchunks/c' + i).get(); if (c.exists) parts.push(...JSON.parse(c.data().rows)); }
+      if (parts.length === m.n) { empRows = parts; empSrc = {source: m.source, loaded: m.loaded, rows: parts}; }
+    }
+    return true;
+  } catch (e) { db = null; return false; }
+}
+function loadLocal() {
+  overrides = local.get(L.ov, {}); sbuSaved = local.get(L.sbu, {}); cnSaved = local.get(L.cn, {});
+  const c = local.get(L.cfg, null); if (c) applyCfg(c);
+  const up = local.get(L.emp, null); if (up && up.rows) { empRows = up.rows; empSrc = up; }
+}
+const put = async (path, data) => { if (db) await db.doc(path).set(data); };
+const drop_ = async path => { if (db) await db.doc(path).delete(); };
+async function saveFix(id, o) {
+  overrides[id] = o; local.set(L.ov, overrides);
+  try { await put('fixes/' + id, {id, client: o.client || '', cc: o.cc || '', cc2: o.cc2 || '', name: o.name || '', at: Date.now()}); } catch (e) { flag(e); }
+}
+async function removeFix(id) { delete overrides[id]; local.set(L.ov, overrides); try { await drop_('fixes/' + id); } catch (e) { flag(e); } }
+async function saveSbu(sbu, cc) {
+  sbuSaved[sbu] = cc; local.set(L.sbu, sbuSaved);
+  try { await (cc ? put('sbu/' + key(sbu), {sbu, cc, at: Date.now()}) : drop_('sbu/' + key(sbu))); } catch (e) { flag(e); }
+}
+async function saveCn(costname, cc, cc2) {
+  cnSaved[costname] = {cc, cc2}; local.set(L.cn, cnSaved);
+  try { await put('costname/' + key(costname), {costname, cc, cc2, at: Date.now()}); } catch (e) { flag(e); }
+}
+function cfgToSave() { const c = structuredClone(cfg); delete c.sbuCC; return c; }
+async function saveCfg() { local.set(L.cfg, cfgToSave()); try { await put('settings/main', {cfg: JSON.stringify(cfgToSave()), at: Date.now()}); } catch (e) { flag(e); } }
+async function saveEmp(src) {
+  local.set(L.emp, src);
+  if (!db) return;
+  try {
+    const n = Math.ceil(src.rows.length / CHUNK);
+    for (let i = 0; i < n; i++) await db.doc('empchunks/c' + i).set({rows: JSON.stringify(src.rows.slice(i * CHUNK, (i + 1) * CHUNK))});
+    await db.doc('emp/meta').set({source: src.source, loaded: src.loaded, n: src.rows.length, chunks: n, at: Date.now()});
+  } catch (e) { flag(e); }
+}
+async function clearEmp() { local.del(L.emp); try { await drop_('emp/meta'); } catch (e) { flag(e); } }
+function flag(e) { $('saveMode').innerHTML = '<span class="pill warn">Could not save to the shared store</span> <span class="mute">' + esc(e && (e.message || e.code) || e) + '. Saved in this browser only.</span>'; }
+
+function applyCfg(c) {
+  const d = structuredClone(S.DEFAULTS);
+  cfg = Object.assign(d, c, {sbuCC: d.sbuCC, buHead: c.buHead || d.buHead, groups: Array.isArray(c.groups) && c.groups.length ? c.groups : d.groups});
+}
+function mergedSbu() { return Object.assign({}, S.DEFAULTS.sbuCC, Object.fromEntries(Object.entries(sbuSaved).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), v]))); }
+function mergedCost() { return SEED.map(x => cnSaved[x.costname] ? {costname: x.costname, ...cnSaved[x.costname]} : x).concat(Object.entries(cnSaved).filter(([k]) => !SEED.some(x => x.costname === k)).map(([k, v]) => ({costname: k, ...v}))); }
+
+async function boot() {
+  const get = f => fetch(f).then(r => { if (!r.ok) throw new Error(f); return r.json(); });
+  const [b, d, s] = await Promise.all([get('emp_base.json').catch(() => ({source: 'none - upload the employee report', loaded: '-', rows: []})), get('dims.json'), get('seed_costname.json')]);
+  BASE = b; DIMS = d; SEED = s;
+  empRows = BASE.rows; empSrc = BASE;
+  loadLocal(); showEmp(); renderSettings(); run();
+  const ok = await loadShared();
+  mode = ok ? 'shared' : 'local';
+  $('saveMode').innerHTML = ok
+    ? '<span class="pill" style="background:var(--green);color:#fff">Shared</span> <span class="mute">Fixes are saved with this page and used for everyone, every month.</span>'
+    : '<span class="pill warn">This browser only</span> <span class="mute">The shared store is not available here (open the page in Claude while signed in). Fixes are kept in this browser.</span>';
+  $('setNote').textContent = ok ? 'Changes apply straight away and are saved with this page for everyone who uses it.' : 'Changes apply straight away. Saved in this browser only.';
+  if (!empSrc || !empSrc.rows) { empRows = BASE.rows; empSrc = BASE; }
+  showEmp(); renderSettings(); run(); loadRuns();
+}
+
+function showEmp() {
+  const own = empSrc !== BASE;
+  $('empName').textContent = (own ? 'Uploaded: ' : 'Built-in: ') + empSrc.source;
+  $('empInfo').textContent = empRows.length.toLocaleString() + ' employees · loaded ' + empSrc.loaded;
+  $('empReset').hidden = !own;
+}
+$('empFile').addEventListener('change', async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), {type: 'array'});
+    const rows = S.parseEmployeeReport(wb);
+    empRows = rows; empSrc = {source: f.name, loaded: new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}), rows};
+    showEmp(); run();
+    $('empInfo').textContent += ' · saving…';
+    await saveEmp(empSrc); showEmp();
+  } catch (e) { $('empInfo').textContent = 'Could not read that file: ' + e.message; }
+  ev.target.value = '';
+});
+$('empReset').addEventListener('click', async () => { empRows = BASE.rows; empSrc = BASE; showEmp(); run(); await clearEmp(); });
+
+/* ---------- registers ---------- */
+async function addRegs(files) {
+  for (const f of files) {
+    try {
+      const wb = XLSX.read(await f.arrayBuffer(), {type: 'array'});
+      const r = S.parseRegister(wb, f.name);
+      regs = regs.filter(x => x.file !== f.name).concat(r);
+    } catch (e) { regs.push({file: f.name, error: e.message}); }
+  }
+  regs.sort((a, b) => (a.type === 'main' ? 0 : 1) - (b.type === 'main' ? 0 : 1));
+  run();
+}
+$('regFile').addEventListener('change', ev => { addRegs([...ev.target.files]); ev.target.value = ''; });
+const dz = $('drop');
+['dragenter', 'dragover'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.add('on'); }));
+['dragleave', 'drop'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.remove('on'); }));
+dz.addEventListener('drop', e => addRegs([...e.dataTransfer.files].filter(f => /\.xlsx?$/i.test(f.name))));
+
+function renderRegs() {
+  if (!regs.length) { $('regList').innerHTML = '<p class="mute small" style="margin:0">No registers yet. Salary data stays in this browser and is never saved.</p>'; return; }
+  const ok = regs.filter(x => !x.error);
+  for (const r of ok) r.group = r.groupManual || S.detectGroup(r, cfg.groups) || 'IDMM';
+  const gopts = cur => cfg.groups.map(g => `<option value="${esc(g.code)}"${g.code === cur ? ' selected' : ''}>${esc(g.code)} · ${esc(g.name)}</option>`).join('');
+  $('regList').innerHTML = '<div class="scroll"><table class="stack"><thead><tr><th>File</th><th>JV group</th><th>Type</th><th>Month</th><th class="n">Employees</th><th class="n">Register total</th><th></th></tr></thead><tbody>' +
+    regs.map((r, i) => r.error
+      ? `<tr><td>${esc(r.file)}</td><td colspan="5"><span class="pill warn">Not read</span> ${esc(r.error)}</td><td><button data-rm="${i}">Remove</button></td></tr>`
+      : `<tr><td>${esc(r.file)}</td><td><select data-grp="${i}" aria-label="JV group">${gopts(r.group)}</select>${r.groupManual ? '' : '<div class="small mute">found from file</div>'}</td><td><span class="pill ${r.type === 'main' ? 'main' : 'off'}">${r.type === 'main' ? 'Main payroll' : 'Off-cycle'}</span></td><td>${esc(r.month)} ${esc(r.year)}</td><td class="n">${r.rows.length}</td><td class="n">${fmt(r.regTotal)}</td><td><button data-rm="${i}">Remove</button></td></tr>`).join('') +
+    '</tbody></table></div>';
+}
+$('regList').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { regs.splice(+b.dataset.rm, 1); run(); } });
+$('regList').addEventListener('change', e => { const t = e.target; if (t.dataset.grp) { regs[+t.dataset.grp].groupManual = t.value; run(); } });
+
+const opts = (list, cur, blank = '— choose —') => `<option value="">${blank}</option>` + list.map(v => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(vis(v))}</option>`).join('');
+
+function run() {
+  renderRegs();
+  if (!empRows) return;
+  cfg.sbuCC = mergedSbu(); costList = mergedCost();
+  const good = regs.filter(r => !r.error);
+  for (const r of good) r.group = r.groupManual || S.detectGroup(r, cfg.groups) || 'IDMM';
+  const ov = Object.fromEntries(Object.entries(overrides).map(([k, v]) => [k, {client: v.client, cc: v.cc, cc2: v.cc2}]));
+  result = good.length ? S.build(good, S.indexEmployees(empRows), cfg, ov, S.costMapFrom(costList)) : null;
+  renderFigs(); renderFix(); renderReview(); renderFixes(); renderPrev(); renderDl();
+}
+
+const uniq = rows => { const seen = new Set(); return rows.filter(e => !seen.has(e.id) && seen.add(e.id)); };
+
+function renderFigs() {
+  if (!result) { $('figs').innerHTML = '<div class="fig"><b>—</b><span class="mute small">Add a pay register to see the JV</span></div>'; return; }
+  const n = result.detail.length, ex = uniq(result.exceptions).length, rv = uniq(result.reviews).length;
+  const dr = result.jvs.reduce((s, j) => s + j.lines.reduce((t, l) => t + (l.dr || 0), 0), 0);
+  const cr = result.jvs.reduce((s, j) => s + j.lines.reduce((t, l) => t + (l.cr || 0), 0), 0);
+  const tie = result.jvs.every(j => j.regTotal == null || Math.abs(j.regTotal - j.payable) < 0.01);
+  const bal = Math.abs(dr - cr) < 0.005;
+  const figs = [
+    ['Employee lines', n, ''], ['Need a cost centre', ex, ex ? 'bad' : 'ok'], ['Tagged by rule, please review', rv, rv ? '' : 'ok'],
+    ['Total debits (AED)', fmt(dr), ''], ['Balanced', bal ? 'Yes' : 'No', bal ? 'ok' : 'bad'],
+    ['Ties to register total', tie ? 'Yes' : 'No', tie ? 'ok' : 'bad']
+  ];
+  $('figs').innerHTML = figs.map(([l, v, c]) => `<div class="fig ${c}"><b>${esc(v)}</b><span class="mute small">${esc(l)}</span></div>`).join('');
+}
+
+const pickRow = (e, cls) => `<tr><td>${esc(e.id)}</td><td>${esc(e.name)}</td><td class="small">${esc([e.bu, e.sbu, e.product, e.location, e.process].filter(Boolean).join(' · '))}</td><td class="small">${esc(cls === 'rev' ? e.review : e.issues.join('; '))}</td>
+  <td><select data-id="${esc(e.id)}" data-k="client">${opts(DIMS.clients, e.client, '(none)')}</select></td>
+  <td><select data-id="${esc(e.id)}" data-k="cc">${opts(DIMS.cc, e.cc)}</select></td>
+  <td><select data-id="${esc(e.id)}" data-k="cc2">${opts(DIMS.cc2, e.cc2)}</select></td>
+  ${cls === 'rev' ? `<td><button data-ok="${esc(e.id)}">Keep</button></td>` : ''}</tr>`;
+
+function renderFix() {
+  if (!result) { $('sbuFix').innerHTML = $('exc').innerHTML = ''; return; }
+  const bySbu = {};
+  for (const e of result.exceptions.concat(result.reviews)) if (e.sbu && (/SBU "/.test(e.issues.join()) || /not mapped/.test(e.review || ''))) (bySbu[e.sbu] = bySbu[e.sbu] || new Set()).add(e.id);
+  const sb = Object.entries(bySbu);
+  $('sbuFix').innerHTML = sb.length ? `<div class="card"><b>Map an SBU once</b><p class="small mute" style="margin:4px 0 10px">These SBUs have no CostCenter in the GL list. Picking one tags all their staff now and in later months.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>SBU</th><th class="n">Employees</th><th>CostCenter</th></tr></thead><tbody>` +
+    sb.map(([s, ids]) => `<tr><td>${esc(s)}</td><td class="n">${ids.size}</td><td><select data-sbu="${esc(s)}">${opts(DIMS.cc, cfg.sbuCC[s.toUpperCase()])}</select></td></tr>`).join('') +
+    '</tbody></table></div></div>' : '';
+  const rows = uniq(result.exceptions);
+  $('exc').innerHTML = !rows.length
+    ? '<div class="msg ok">No employee is missing a cost centre.</div>'
+    : `<div class="card"><b>Need a cost centre (${rows.length})</b><p class="small mute" style="margin:4px 0 10px">Your choice is saved against the EmpID and used automatically next time.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>EmpID</th><th>Name</th><th>From report</th><th>Issue</th><th>ClientContract</th><th>CostCenter</th><th>CostCenter2</th></tr></thead><tbody>` +
+    rows.map(e => pickRow(e, 'exc')).join('') + '</tbody></table></div></div>';
+}
+
+function renderReview() {
+  const rows = result ? uniq(result.reviews) : [];
+  $('rev').innerHTML = !rows.length ? '' : `<div class="card"><div class="row" style="justify-content:space-between"><b>Tagged by rule, please review (${rows.length})</b><button id="keepAll">Keep all as tagged</button></div>
+    <p class="small mute" style="margin:4px 0 10px">These were tagged automatically from the SBU's team or the business unit head. They are already in the JV. Keep or change: either way the choice is saved for the EmpID.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>EmpID</th><th>Name</th><th>From report</th><th>Why</th><th>ClientContract</th><th>CostCenter</th><th>CostCenter2</th><th></th></tr></thead><tbody>` +
+    rows.map(e => pickRow(e, 'rev')).join('') + '</tbody></table></div></div>';
+}
+
+function renderFixes() {
+  const ids = Object.keys(overrides).sort();
+  $('fixSum').textContent = 'Saved fixes (' + ids.length + ' employees, ' + Object.values(sbuSaved).filter(Boolean).length + ' SBUs, ' + Object.keys(cnSaved).length + ' COSTNAMEs)';
+  $('fixes').innerHTML = !ids.length ? '<tbody><tr><td class="mute">No employee fixes saved yet.</td></tr></tbody>'
+    : '<thead><tr><th>EmpID</th><th>Name</th><th>ClientContract</th><th>CostCenter</th><th>CostCenter2</th><th>Saved</th><th></th></tr></thead><tbody>' +
+      ids.map(id => { const o = overrides[id]; return `<tr><td>${esc(id)}</td><td>${esc(o.name)}</td><td>${esc(o.client)}</td><td>${esc(o.cc)}</td><td>${esc(vis(o.cc2))}</td><td class="small mute">${o.at ? esc(new Date(o.at).toLocaleDateString('en-GB')) : ''}</td><td><button data-del="${esc(id)}">Remove</button></td></tr>`; }).join('') + '</tbody>' +
+      (Object.entries(sbuSaved).filter(([, v]) => v).length ? '<tbody><tr><th colspan="7">SBU mappings</th></tr>' + Object.entries(sbuSaved).filter(([, v]) => v).map(([k, v]) => `<tr><td colspan="3">${esc(k)}</td><td colspan="3">${esc(v)}</td><td><button data-delsbu="${esc(k)}">Remove</button></td></tr>`).join('') + '</tbody>' : '');
+}
+
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.dataset.sbu) { await saveSbu(t.dataset.sbu, t.value); run(); renderSettings(); }
+  else if (t.dataset.id) {
+    const d = result.detail.find(x => x.id === t.dataset.id) || {};
+    const o = Object.assign({client: d.client || '', cc: d.cc || '', cc2: d.cc2 || '', name: d.name || ''}, overrides[t.dataset.id] || {});
+    o[t.dataset.k] = t.value;
+    await saveFix(t.dataset.id, o); run();
+  }
+});
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.ok) { const d = result.detail.find(x => x.id === t.dataset.ok); await saveFix(d.id, {client: d.client, cc: d.cc, cc2: d.cc2, name: d.name}); run(); }
+  else if (t.id === 'keepAll') { t.disabled = true; for (const d of uniq(result.reviews)) await saveFix(d.id, {client: d.client, cc: d.cc, cc2: d.cc2, name: d.name}); run(); }
+  else if (t.dataset.del) { await removeFix(t.dataset.del); run(); }
+  else if (t.dataset.delsbu) { await saveSbu(t.dataset.delsbu, ''); delete sbuSaved[t.dataset.delsbu]; run(); renderSettings(); }
+});
+
+function renderPrev() {
+  if (!result) { $('jvPick').innerHTML = ''; $('prev').innerHTML = ''; return; }
+  const cur = $('jvPick').value || '0';
+  $('jvPick').innerHTML = result.jvs.map((j, i) => `<option value="${i}"${String(i) === cur ? ' selected' : ''}>${esc(j.group)} · JV ${j.jv} · ${esc(j.ref)}</option>`).join('');
+  const j = result.jvs[+$('jvPick').value] || result.jvs[0];
+  const dr = j.lines.reduce((s, l) => s + (l.dr || 0), 0), cr = j.lines.reduce((s, l) => s + (l.cr || 0), 0);
+  $('prev').innerHTML = '<thead><tr><th>GLAccount</th><th>ClientContract</th><th>CostCenter</th><th>CostCenter2</th><th class="n">DRAmount</th><th class="n">CRAmount</th></tr></thead><tbody>' +
+    j.lines.map(l => `<tr><td>${esc(l.gl)} <span class="mute small">${esc(DIMS.accounts[l.gl] || '')}</span></td><td>${esc(l.client)}</td><td>${esc(l.cc)}</td><td>${esc(vis(l.cc2))}</td><td class="n">${fmt(l.dr)}</td><td class="n">${fmt(l.cr)}</td></tr>`).join('') +
+    `<tr><td colspan="4"><b>Total · ${j.lines.length} lines</b></td><td class="n"><b>${fmt(dr)}</b></td><td class="n"><b>${fmt(cr)}</b></td></tr></tbody>`;
+}
+$('jvPick').addEventListener('change', renderPrev);
+
+/* ---------- download, one file per JV group ---------- */
+let downloads = null;
+const names = {};
+const groupsInResult = () => result ? [...new Set(result.jvs.map(j => j.group))] : [];
+const defName = g => { const j = result.jvs.find(x => x.group === g); return `Bulk JV - Salary ${j.month} ${j.year} - ${j.groupName}.xlsx`; };
+function renderDl() {
+  const gs = groupsInResult();
+  const ex = result ? uniq(result.exceptions).length : 0;
+  $('dlMsg').textContent = !result ? 'Add a pay register first.' : ex ? ex + ' employees still need a cost centre: their lines go out with blank cost centres.' : 'Ready.';
+  $('dlList').innerHTML = gs.map(g => {
+    const js = result.jvs.filter(j => j.group === g);
+    const tot = js.reduce((s, j) => s + j.payable, 0);
+    if (!names[g]) names[g] = defName(g);
+    return `<div class="dlrow"><div><b>${esc(g)}</b> <span class="mute">${esc(js[0].groupName)} · sheet "${esc(js[0].sheet)}" · ${js.length} JV · ${esc(fmt(tot))}</span></div>
+      <div class="row"><input type="text" data-fn="${esc(g)}" value="${esc(names[g])}" aria-label="File name for ${esc(g)}" style="flex:1;min-width:220px"><button class="go" data-dl="${esc(g)}">Download</button></div></div>`;
+  }).join('');
+}
+$('dlList').addEventListener('input', e => { if (e.target.dataset.fn) names[e.target.dataset.fn] = e.target.value; });
+$('dlList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-dl]'); if (!b || !result) return;
+  const g = b.dataset.dl; let name = (names[g] || defName(g)).trim();
+  if (!/\.xlsx$/i.test(name)) name += '.xlsx';
+  try {
+    const blob = new Blob([S.writeWorkbook(result, cfg, g)], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    if (downloads) await downloads.save({filename: name, data: blob});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+    $('dlMsg').textContent = 'Saved ' + name;
+    await logRun(g, name);
+  } catch (err) { $('dlMsg').textContent = err && err.code === 'declined' ? 'Download cancelled.' : 'Could not save: ' + (err && (err.message || err.code) || err); }
+});
+(async () => { try { downloads = window.claude && await window.claude.use('downloads'); } catch (e) { downloads = null; } renderDl(); })();
+
+/* ---------- shared log of JV files produced ---------- */
+let runs = [];
+async function loadRuns() {
+  if (!db) { runs = local.get('saljv.runs.v1', []); return renderRuns(); }
+  try { const sn = await db.collection('runs').orderBy('at', 'desc').limit(30).get(); runs = docs(sn); } catch (e) { try { runs = docs(await db.collection('runs').get()).sort((a, b) => b.at - a.at).slice(0, 30); } catch (e2) { runs = []; } }
+  renderRuns();
+}
+async function logRun(g, file) {
+  const js = result.jvs.filter(j => j.group === g);
+  const rec = {at: Date.now(), group: g, groupName: js[0].groupName, month: js[0].month, year: js[0].year, file,
+    registers: js.map(j => j.file).join(', '), employees: js.reduce((s, j) => s + j.employees, 0), amount: S.r2(js.reduce((s, j) => s + j.payable, 0)),
+    untagged: uniq(result.exceptions.filter(x => x.group === g)).length};
+  runs.unshift(rec); renderRuns();
+  if (db) { try { await db.doc('runs/' + rec.at + '_' + g).set(rec); } catch (e) { flag(e); } }
+  else local.set('saljv.runs.v1', runs.slice(0, 30));
+}
+function renderRuns() {
+  $('runs').innerHTML = !runs.length ? '<tbody><tr><td class="mute">No JV files produced yet.</td></tr></tbody>'
+    : '<thead><tr><th>When</th><th>Group</th><th>Month</th><th>File</th><th class="n">Employees</th><th class="n">Salary Payable</th><th class="n">Untagged</th></tr></thead><tbody>' +
+      runs.map(r => `<tr><td class="small">${esc(new Date(r.at).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}))}</td><td>${esc(r.group)}</td><td>${esc(r.month)} ${esc(r.year)}</td><td class="small">${esc(r.file)}</td><td class="n">${esc(r.employees)}</td><td class="n">${esc(fmt(r.amount))}</td><td class="n">${esc(r.untagged)}</td></tr>`).join('') + '</tbody>';
+}
+
+/* ---------- settings ---------- */
+function renderSettings() {
+  const inp = (path, v) => `<input type="text" data-set="${esc(path)}" value="${esc(v)}">`;
+  $('setComp').innerHTML = '<thead><tr><th>Register</th><th>Column</th><th>GL account</th><th>Account name</th></tr></thead><tbody>' +
+    ['main', 'offcycle'].flatMap(t => cfg.components[t].map((c, i) => `<tr><td>${t === 'main' ? 'Main payroll' : 'Off-cycle'}</td><td>${esc(c.col)}</td><td>${inp('components.' + t + '.' + i + '.gl', c.gl)}</td><td class="small mute">${esc(DIMS.accounts[c.gl] || c.name)}</td></tr>`)).join('') +
+    `<tr><td colspan="2">Salary Payable (credit)</td><td>${inp('payableAccount', cfg.payableAccount)}</td><td></td></tr><tr><td colspan="2">Any other column</td><td>${inp('fallbackGl', cfg.fallbackGl)}</td><td></td></tr></tbody>`;
+  const kv = (obj, base) => '<thead><tr><th>Key</th><th>Value</th></tr></thead><tbody>' + Object.entries(obj).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${inp(base + '.' + k, v)}</td></tr>`).join('') + '</tbody>';
+  $('setClient').innerHTML = kv(cfg.processClient, 'processClient');
+  $('setSbu').innerHTML = '<thead><tr><th>SBU</th><th>CostCenter</th></tr></thead><tbody>' + Object.entries(mergedSbu()).sort().map(([k, v]) => `<tr><td>${esc(k)}</td><td><select data-sbu="${esc(k)}">${opts(DIMS.cc, v, '(not set)')}</select></td></tr>`).join('') + '</tbody>';
+  $('setLoc').innerHTML = kv(cfg.locationCity, 'locationCity');
+  const ccOpts = (v) => opts(DIMS.cc, v, '(none)'), cc2Opts = (v) => opts(DIMS.cc2, v, '(none)');
+  $('setGrp').innerHTML = '<thead><tr><th>Code</th><th>Name</th><th>Sheet name</th><th>Find by words in file name or register header (use | between)</th><th>Tagging</th><th>Fixed CostCenter</th><th>Fixed CostCenter2</th><th>Fixed ClientContract (@bank = from Process)</th><th>Reference, main</th><th>Reference, off-cycle</th><th>Remarks</th></tr></thead><tbody>' +
+    cfg.groups.map((g, i) => `<tr><td><b>${esc(g.code)}</b></td><td>${inp('groups.' + i + '.name', g.name)}</td><td>${inp('groups.' + i + '.sheet', g.sheet)}</td><td>${inp('groups.' + i + '.match', g.match)}</td>
+      <td><select data-set="groups.${i}.tagging"><option value="employee"${g.tagging === 'employee' ? ' selected' : ''}>Per employee</option><option value="fixed"${g.tagging === 'fixed' ? ' selected' : ''}>Fixed for group</option></select></td>
+      <td><select data-set="groups.${i}.cc">${ccOpts(g.cc)}</select></td><td><select data-set="groups.${i}.cc2">${cc2Opts(g.cc2)}</select></td><td>${inp('groups.' + i + '.client', g.client)}</td>
+      <td>${inp('groups.' + i + '.refMain', g.refMain)}</td><td>${inp('groups.' + i + '.refOff', g.refOff)}</td><td>${inp('groups.' + i + '.remark', g.remark)}</td></tr>`).join('') + '</tbody>';
+  $('setHead').innerHTML = `<tbody><tr><td>COA</td><td>${inp('coa', cfg.coa)}</td></tr></tbody>`;
+  renderCn();
+}
+function renderCn() {
+  const q = S.norm($('cnFilter').value), list = mergedCost();
+  $('setCn').innerHTML = '<thead><tr><th>COSTNAME</th><th>CostCenter</th><th>CostCenter2</th></tr></thead><tbody>' +
+    list.map((c, i) => [c, i]).filter(([c]) => !q || S.norm(c.costname).includes(q)).map(([c, i]) =>
+      `<tr><td>${esc(vis(c.costname))}</td><td><select data-cn="${i}" data-k="cc">${opts(DIMS.cc, c.cc, '(blank)')}</select></td><td><select data-cn="${i}" data-k="cc2">${opts(DIMS.cc2, c.cc2, '(blank)')}</select></td></tr>`).join('') + '</tbody>';
+}
+$('cnFilter').addEventListener('input', renderCn);
+$('set').addEventListener('change', async e => {
+  const t = e.target;
+  if (t.dataset.set) {
+    const parts = t.dataset.set.split('.'); let o = cfg;
+    while (parts.length > 1) o = o[parts.shift()];
+    o[parts[0]] = t.value.trim(); await saveCfg(); renderSettings(); run();
+  } else if (t.dataset.cn) {
+    const c = mergedCost()[+t.dataset.cn]; const v = {cc: c.cc, cc2: c.cc2}; v[t.dataset.k] = t.value;
+    await saveCn(c.costname, v.cc, v.cc2); run();
+  }
+});
+$('addGrp').addEventListener('click', async () => {
+  const code = $('newCode').value.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+  if (!code) { $('grpMsg').textContent = 'Type a code first.'; return; }
+  if (cfg.groups.some(g => g.code === code)) { $('grpMsg').textContent = 'Code ' + code + ' already exists. Codes must be unique.'; return; }
+  cfg.groups.push({code, name: code, sheet: code.slice(0, 31), match: code.toLowerCase(), tagging: 'employee', cc: '', cc2: '', client: '',
+    refMain: code + ' Salary - {Month} {Year}', refOff: code + ' Incentives - {Month} {Year}', remark: '{client}{cc}{cc2}'});
+  $('newCode').value = ''; $('grpMsg').textContent = 'Added ' + code + '. Set its name and find-words above.';
+  await saveCfg(); renderSettings(); run();
+});
+$('resetAll').addEventListener('click', async () => { cfg = structuredClone(S.DEFAULTS); await saveCfg(); renderSettings(); run(); });
+
+boot().catch(e => { $('empName').textContent = 'Could not load the built-in data: ' + e.message; });
+}
+
+</script>
+</body>
+</html>
