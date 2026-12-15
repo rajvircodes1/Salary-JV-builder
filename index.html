@@ -28,10 +28,21 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .mute{color:var(--mute)}.small{font-size:14px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+#ver{position:fixed;top:12px;right:14px;z-index:50;font:600 12px/1.2 Figtree,system-ui,sans-serif;background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:18px;padding:6px 12px}
+#ver summary{cursor:pointer;list-style:none}#ver summary::-webkit-details-marker{display:none}
+#ver ul{margin:8px 0 2px;padding-left:16px;max-width:300px;font-weight:400;color:var(--mute)}
+#ver.bad{background:var(--red);color:#fff;border-color:var(--red)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
+<details id="ver"><summary id="verText">Version 6 · 15 Dec 2026</summary>
+<ul>
+<li><b>v6 · 15 Dec 2026</b>: rules checked against Aug-Oct 2026 JVs; tagging by business unit, SM, product, location and Process; salary = Net less other items; IDMM incentives through 22010109; Back Office and BOU groups; staff lists for group detection; version label.</li>
+<li><b>v5 · 14 Dec 2026</b>: JV group picked from the register (no dropdown); employee report updates instead of replacing.</li>
+<li><b>v4 · 14 Dec 2026</b>: JV groups with unique codes; one file per group.</li>
+</ul></details>
+
 
 <style>
 header{padding-block:28px 8px}
@@ -253,7 +264,16 @@ function applyCfg(c) {
 function mergedSbu() { return Object.assign({}, S.DEFAULTS.sbuCC, Object.fromEntries(Object.entries(sbuSaved).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), v]))); }
 function mergedCost() { return SEED.map(x => cnSaved[x.costname] ? {costname: x.costname, ...cnSaved[x.costname]} : x).concat(Object.entries(cnSaved).filter(([k]) => !SEED.some(x => x.costname === k)).map(([k, v]) => ({costname: k, ...v}))); }
 
+const PAGE_VERSION = '6';
+function checkVersion() {
+  const cv = S.VERSION || 'old';
+  if (cv !== PAGE_VERSION) {
+    $('ver').classList.add('bad');
+    $('verText').textContent = 'Version mismatch: page v' + PAGE_VERSION + ', core.js v' + cv + ' - upload all files';
+  }
+}
 async function boot() {
+  checkVersion();
   const get = f => fetch(f).then(r => { if (!r.ok) throw new Error(f); return r.json(); });
   const [b, d, s] = await Promise.all([get('emp_base.json').catch(() => ({source: 'none - upload the employee report', loaded: '-', rows: []})), get('dims.json'), get('seed_costname.json')]);
   BASE = b; DIMS = d; SEED = s;

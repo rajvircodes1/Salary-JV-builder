@@ -8,65 +8,92 @@
   const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
   const DEFAULTS = {
+    version: 3,
     coa: 'IDCB',
     payableAccount: '29999999',
-    // pay register column -> GL account (columns from Gross up to, not including, Net)
+    provisionAccount: '22010109',
+    // pay register column -> GL account (columns from Gross up to, not including, Net).
+    // Checked against the Aug-Oct 2026 posted JVs: salary = Net less agency fee and airfare.
     components: {
       main: [
         { col: 'Gross', gl: '52100000', name: 'Salary A/c' },
         { col: 'Agency Fee', gl: '51000012', name: 'Commission/ Brokerage expenses' },
+        { col: 'Airfare Payout', gl: '50001006', name: 'Air fare' },
+        { col: 'Leave Payout - SRP', gl: '50001008', name: 'Leave salary' },
+        { col: 'Incentives', gl: '50002003', name: 'Salary - incentives - SRP' },
+        { col: 'Reimb Expenses - SRP', gl: '52000020', name: 'Reimbursement / office admin' },
         { col: 'Variable Allowance', gl: '52100000', name: 'Salary A/c' },
-        { col: 'Other earnings - SRP', gl: '50002003', name: 'Salary - incentives - SRP' },
+        { col: 'Other earnings - SRP', gl: '52100000', name: 'Salary A/c' },
+        { col: 'Arrear Earnings - SRP', gl: '52100000', name: 'Salary A/c' },
         { col: 'Other deductions', gl: '52100000', name: 'Salary A/c' },
-        { col: 'Staff Advance Recovery Client', gl: '52100000', name: 'Salary A/c (to confirm)' }
+        { col: 'Visa Deduction - IA', gl: '52100000', name: 'Salary A/c' },
+        { col: 'Staff Advance Recovery Client', gl: '52100000', name: 'Salary A/c' },
+        { col: 'Staff Advance CLIENT', gl: '52100000', name: 'Salary A/c (to confirm)' }
       ],
       offcycle: [
         { col: 'Gross', gl: '52100000', name: 'Salary A/c' },
-        { col: 'Incentives', gl: '22010109', name: 'Provision for Incentive' }
+        { col: 'Incentives', gl: '50002003', name: 'Salary - incentives - SRP' }
       ]
     },
     fallbackGl: '52100000',
-    // one profile per payroll group; code is the unique key. Matching is on file name + register header, in this order.
+    glLabel: { '52100000': 'Salary', '51000012': 'Agency fee', '50002003': 'Incentive', '50001006': 'Air fare', '50001008': 'Leave Salary', '52000020': 'office admin Exp' },
+    // one profile per payroll; code is the unique key. A register is matched on file name, then title rows, then its staff.
+    // offMode: 'provision' = incentive expense against 22010109, then 22010109 paid out to Salary Payable (IDMM style)
+    //          'direct'    = incentive expense straight to Salary Payable (hybrid and DDM style)
     groups: [
-      { code: 'QUALITY', name: 'IDMM Quality', sheet: 'Quality', match: 'quality', tagging: 'employee', cc: '', cc2: '', client: '',
-        refMain: 'IDMM Quality Salary - {Month} {Year}', refOff: 'IDMM Quality Incentives - {Month} {Year}', remark: '{client}{cc}{cc2}' },
-      { code: 'ENBD_HYBRID', name: 'ENBD Hybrid', sheet: 'ENBD Hybrid', match: 'enbd hybrid|enbd_hybrid|3ps', tagging: 'fixed', cc: 'Head office Cost', cc2: 'ENBD Hybrid', client: '',
-        refMain: 'ENBD Salary Expense Hybrid Model - {Month} {Year}', refOff: 'ENBD Hybrid Incentives - {Month} {Year}', remark: 'IDMM ENBD Hybrid Salary-{Month} {Year}' },
-      { code: 'EIB_HYBRID', name: 'EIB Hybrid', sheet: 'EIB Hybrid', match: 'eib hybrid|eib_hybrid', tagging: 'fixed', cc: 'Head office Cost', cc2: 'EIB HYBRID', client: 'Emirates Islamic Bank (IDCB)',
-        refMain: 'EIB Salary Expense Hybrid Model - {Month} {Year}', refOff: 'EIB Hybrid Incentives - {Month} {Year}', remark: 'IDMM EIB Hybrid Salary-{Month} {Year}' },
-      { code: 'NITIN_DDM', name: 'Nitin DDM', sheet: 'JV', match: 'ddm|nitin', tagging: 'fixed', cc: 'Nitin - DDM', cc2: 'Nitin - DDM', client: '@bank',
-        refMain: 'Salary Expense - DDM {Month} {Year}', refOff: 'Incentives - DDM {Month} {Year}', remark: 'Nitin {bank} Salary Cost' },
-      { code: 'MERIDIAN', name: 'Meridian', sheet: 'Meridian', match: 'meridian', tagging: 'employee', cc: '', cc2: '', client: '',
-        refMain: 'IDMM Meridian Salary - {Month} {Year}', refOff: 'IDMM Meridian Incentives - {Month} {Year}', remark: '{client}{cc}{cc2}' },
-      { code: 'MEYDAN', name: 'Meydan', sheet: 'Meydan', match: 'meydan', tagging: 'employee', cc: '', cc2: '', client: '',
-        refMain: 'IDMM Meydan Salary - {Month} {Year}', refOff: 'IDMM Meydan Incentives - {Month} {Year}', remark: '{client}{cc}{cc2}' },
-      { code: 'IDMM', name: 'IDMM', sheet: 'IDMM', match: 'idmm|innovation driven marketing', tagging: 'employee', cc: '', cc2: '', client: '',
-        refMain: 'IDMM Salary - {Month} {Year}', refOff: 'IDMM Off-cycle Incentives - {Month} {Year}', remark: '{client}{cc}{cc2}' }
+      { code: 'BACK_OFFICE', name: 'Back Office', sheet: 'Sheet1', match: 'back office|backoffice', tagging: 'employee', costnameFirst: true, offMode: 'direct', mainOnly: true,
+        buOverride: { 'CORPORATE': ['DXB Support IDCB', 'DXB Support IDCB'] },
+        refMain: 'IDMM Back Office Salary {Mon} {YY}', refOff: 'IDMM Back Office Incentives {Mon} {YY}', remark: '{client}{cc}{cc2}' },
+      { code: 'BOU', name: 'BOU', sheet: 'Sheet1', match: 'bou|bank on us', tagging: 'fixed', cc: 'Head office Cost', cc2: 'Head office Cost', client: '', offMode: 'direct',
+        refMain: 'IDMM BOU Salary Exp {Mon} {YY}', refOff: 'IDMM BOU Salary Exp {Mon} {YY}', remark: '{ref}' },
+      { code: 'QUALITY', name: 'IDMM Quality', sheet: 'Quality', match: 'quality', tagging: 'employee', offMode: 'provision',
+        refMain: 'IDMM Quality Salary {Mon} {YY}', refOff: 'IDMM Quality Incentives - {Mon} {YY}', remark: '{client}{cc}{cc2}' },
+      { code: 'ENBD_HYBRID', name: 'ENBD Hybrid', sheet: 'Sheet1', match: 'enbd hybrid|enbd_hybrid|3ps|idmm enbd|payregister idmm enbd', tagging: 'fixed', cc: 'Head office Cost', cc2: 'ENBD Hybrid', client: 'Emirates NBD (IDCB)', offMode: 'direct',
+        refMain: 'ENBD  Salary Expense Hybrid Model {Mon} {YY}', refOff: 'ENBD  Salary Expense Hybrid Model {Mon} {YY}', remark: 'ENBD {gllabel} Expense Hybrid Model {Mon} {YY}' },
+      { code: 'EIB_HYBRID', name: 'EIB Hybrid', sheet: 'Sheet1', match: 'eib hybrid|eib_hybrid|hybrid payregister|hybrid pay register', tagging: 'fixed', cc: 'Head office Cost', cc2: 'EIB HYBRID', client: 'Emirates Islamic Bank (IDCB)', offMode: 'direct',
+        refMain: 'EIB  Salary Expense Hybrid Model {Mon} {YY}', refOff: 'EIB  Salary Expense Hybrid Model {Mon} {YY}', remark: 'EIB {gllabel} Expense Hybrid Model {Mon} {YY}' },
+      { code: 'NITIN_DDM', name: 'Nitin DDM', sheet: 'Sheet1', match: 'ddm|nitin', tagging: 'fixed', cc: 'Nitin - DDM', cc2: 'Nitin - DDM', client: '@bank', offMode: 'direct', payableTagged: true,
+        refMain: 'Salary Expense -  DDM {Mon} {YY}', refOff: 'Salary Expense -  DDM {Mon} {YY}', remark: 'Nitin {bank} {gllabel}' },
+      { code: 'MERIDIAN', name: 'Meridian', sheet: 'Meridian', match: 'meridian', tagging: 'employee', offMode: 'provision',
+        refMain: 'IDMM Meridian MOL Salary {Month} {YY}', refOff: 'IDMM Meridian Offcycle Incentive {Month} {YY}', remark: '{client}{cc}{cc2}' },
+      { code: 'MEYDAN', name: 'Meydan', sheet: 'Meydan', match: 'meydan|dmm_', tagging: 'employee', offMode: 'provision',
+        refMain: 'IDMM Meydan Salary {Mon} {YY}', refOff: 'IDMM Meydan Incentives {Mon} {YY}', remark: '{client}{cc}{cc2}' },
+      { code: 'IDMM', name: 'IDMM', sheet: 'Sheet1', match: 'idmm|mol|innovation driven marketing', tagging: 'employee', offMode: 'provision',
+        refMain: 'IDMM First Batch Salary {Mon} {YY}', refOff: 'IDMM First Batch Incentives - {Mon} {YY}', remark: '{client}{cc}{cc2}' }
     ],
-    reference: { main: 'IDMM Salary - {Month} {Year}', offcycle: 'IDMM Off-cycle Incentives - {Month} {Year}' },
+    reference: { main: 'IDMM First Batch Salary {Mon} {YY}', offcycle: 'IDMM First Batch Incentives - {Mon} {YY}' },
+    // Process (bank) -> ClientContract, from Client&CC list-2025
     processClient: {
-      'ENBD': 'Emirates NBD (IDCB)', 'FAB': 'FIRST ABUDHABI  BANK  (IDMM )', 'CBD': 'CBD (IDCB)',
-      'EIB': 'Emirates Islamic Bank (IDCB)', 'DIB': 'Dubai Islamic Bank (IDCB)', 'RAK': 'RAK Bank',
-      'SIB': 'Sharjah Islamic Bank', 'AAFAQ': 'Aafaq Islamic Finance PSC', 'HSBC': 'IDMM - HSBC',
-      'ADIB': 'IDMM - Abu Dhabi Islamic Bank PJSC', 'UAB': 'IDMM - United Arab Emirates PJSC',
+      'ADCB': 'ADCB (IDCB)', 'CBD': 'CBD (IDCB)', 'ENBD': 'Emirates NBD (IDCB)', 'RAK': 'RAK Bank', 'SCB': 'SCB (IDCB)',
+      'DIB': 'Dubai Islamic Bank (IDCB)', 'EIB': 'Emirates Islamic Bank (IDCB)', 'HILAL': 'Al Hilal Bank PJSC', 'FAB': 'FIRST ABUDHABI  BANK  (IDMM )',
+      'UAB': 'IDMM - United Arab Emirates PJSC', 'ADIB': 'IDMM - Abu Dhabi Islamic Bank PJSC', 'HSBC': 'IDMM - HSBC', 'DEEM': 'DEEM  Finance  (IDCB)',
+      'SIB': 'Sharjah Islamic Bank', 'WIO': 'IDMM - WIO BANK PJSC', 'AAFAQ': 'Aafaq Islamic Finance PSC',
       'SME LOANS': 'IDMM - WIO BANK PJSC', 'SME ACCOUNTS': 'IDMM - WIO BANK PJSC'
     },
-    // used when COSTNAME is blank: SBU -> CostCenter, Location -> city, Business unit + Product -> CostCenter2
+    // SBU (sales manager) -> CostCenter, from Client&CC list-2025 plus names used in the Aug-Oct JVs
     sbuCC: {
-      'ASAD': 'ASAD', 'ASAD 1': 'ASAD - 1', 'ASAD 2': 'Asad - 2', 'ASIF KHAN': 'ASIF KHAN', 'AMIR SHORA': 'AMIR', 'HONEY ARORA': 'HONEY ARORA',
-      'IMRAN KHAN': 'IMRAN KHAN', 'IMRAN SHAIKH': 'Imran Shaikh', 'KISHOR': 'Kishor', 'MANGESH': 'MANGESH', 'MASROOR': 'MASROOR',
-      'MASROOR 1': 'MASROOR-1', 'MINU': 'Minu', 'NADEEM': 'NADEEM', 'NAYEEM': 'Nayeem', 'OVAIS': 'OVAIS', 'RICKY': 'Ricky',
-      'SAYED FAHAD': 'SAYED FAHAD', 'SHADAB': 'Shadab', 'SHADAB KHAN': 'SHADAB KHAN', 'SIDDHARTHA': 'Sidhartha', 'VIRENDRA': 'VIRENDRA',
-      'FAHAD ANSARI': 'FAHAD AL ANZARI', 'AYMAN': 'Toufique', 'TOUFIQUE': 'Toufique'
+      'ASAD': 'ASAD', 'ASAD 1': 'ASAD - 1', 'ASAD 2': 'Asad - 2', 'ASIF KHAN': 'ASIF KHAN', 'AMIR SHORA': 'AMIR', 'AMIR': 'AMIR', 'HONEY ARORA': 'Honey Arora',
+      'IMRAN KHAN': 'IMRAN KHAN', 'IMRAN SHAIKH': 'Imran Shaikh', 'KISHOR': 'Kishor', 'MANGESH': 'MANGESH', 'MOHAMMED SALMAN JAVED': 'MANGESH', 'MASROOR': 'MASROOR',
+      'MASROOR 1': 'MASROOR-1', 'MASOROR 1': 'MASROOR-1', 'MASROOR 2': 'MASROOR-2', 'MINU': 'Minu', 'NADEEM': 'NADEEM', 'NAYEEM': 'Nayeem', 'OVAIS': 'OVAIS', 'RICKY': 'Ricky',
+      'SAYED FAHAD': 'SAYED FAHAD', 'SHADAB': 'Shadab', 'SHADAB KHAN': 'SHADAB KHAN', 'SIDDHARTHA': 'Sidhartha', 'SIDDHARTHA 1': 'Sidhartha - 1', 'VIRENDRA': 'VIRENDRA',
+      'FAHAD ANSARI': 'FAHAD AL ANZARI', 'VENKAT': 'VENKAT', 'VINOD': 'VINOD', 'NISHANT': 'NISHANT', 'TAMER': 'Tamer', 'DEEPAK': 'DEEPAK', 'RISHI': 'Rishi Tandom',
+      'MOHASIN': 'Mohasin', 'SHAGEESH': 'Mohasin', 'SAJISH': 'Minu', 'AYMAN': 'Toufique', 'TOUFIQUE': 'Toufique'
     },
-    // last automatic step for sales staff: business unit head as CostCenter
-    buHead: { 'MINU': 'Minu', 'SIDDHARTHA': 'Sidhartha' },
-    learnShare: 0.6,
-    locationCity: { 'AL GURG TOWER 3': 'DXB', 'BUSINESS VILLAGE': 'DXB', 'AL DURRAH (GARHOUD)': 'DXB', 'CITY AVENUE': 'DXB', 'MERCADO': 'AUH', 'AL QARATH': 'AUH' },
+    buHead: { 'MINU': 'Minu', 'SIDDHARTHA': 'Sidhartha', 'TOUFIQUE': 'Toufique', 'RISHI': 'Rishi Tandom' },
+    locationCity: { 'AL GURG TOWER 3': 'DXB', 'BUSINESS VILLAGE': 'DXB', 'AL DURRAH (GARHOUD)': 'DXB', 'AL DURRAH': 'DXB', 'CITY AVENUE': 'DXB', 'DUBAI': 'DXB',
+      'MERCADO': 'AUH', 'AL QARATH': 'AUH', 'ABU DHABI': 'AUH' },
+    // Business unit + product + city -> CostCenter2 (sales teams)
+    teamCC2: {
+      'MINU|CARDS|AUH': 'Minu Cards - AUH', 'MINU|CARDS|DXB': 'Minu Cards - DXB', 'MINU|LOANS|AUH': 'Minu Loans' + NB + ' - AUH', 'MINU|LOANS|DXB': 'Minu Loans - DXB',
+      'SIDDHARTHA|CARDS|AUH': 'Sidharth Cards - AUH', 'SIDDHARTHA|CARDS|DXB': 'Sidharth Cards - DXB', 'SIDDHARTHA|LOANS|AUH': 'Sidharth Loans - AUH', 'SIDDHARTHA|LOANS|DXB': 'Sidharth Loans - DXB'
+    },
+    // business units booked to one cost centre whatever the SM
     buDefault: {
       'CORPORATE': ['Head office Cost', 'Head office Cost'], 'HEAD OFFICE': ['Head office Cost', 'Head office Cost'],
-      'RISHI': ['Rishi Tandom', 'Rishi Tandom'], 'TOUFIQUE': ['Toufique', 'Toufique']
-    }
+      'RISHI': ['Rishi Tandom', 'Rishi Tandom'], 'TOUFIQUE': ['Toufique', 'Toufique'], 'DXB SUPPORT': ['DXB Support IDCB', 'DXB Support IDCB']
+    },
+    corporateProducts: ['CORPORATE', 'COMPLIANCE', 'HR', 'ADMIN', 'FINANCE', 'IT', 'STRATEGY', 'OPERATIONS'],
+    learnShare: 0.6
   };
 
   // ---------- employee report ----------
@@ -92,21 +119,6 @@
     return Object.values(best).map(x => x.row);
   }
 
-  function mergeEmployeeRows(baseRows, uploadedRows) {
-    const rows = [], byCard = new Map();
-    const addOrReplace = row => {
-      const card = idOf(row && row[0]);
-      if (card && byCard.has(card)) rows[byCard.get(card)] = row;
-      else {
-        if (card) byCard.set(card, rows.length);
-        rows.push(row);
-      }
-    };
-    for (const row of baseRows || []) addOrReplace(row);
-    for (const row of uploadedRows || []) addOrReplace(row);
-    return rows;
-  }
-
   function indexEmployees(rows) {
     const m = new Map();
     for (const r of rows) m.set(r[0], { card: r[0], code: r[1], status: r[2], bu: r[3], sbu: r[4], process: r[5], product: r[6], location: r[7], costname: r[8] });
@@ -121,16 +133,18 @@
     if (hi < 0) throw new Error(fileName + ': no "EmpID" header row found.');
     const head = a[hi].map(c => String(c).trim());
     const h = head.map(norm), ix = k => h.indexOf(norm(k));
-    const iG = ix('Gross'), iN = ix('Net');
+    const iG = ix('Gross'), iN = ix('Net') >= 0 ? ix('Net') : ix('Total');
     if (iG < 0 || iN < 0 || iN < iG) throw new Error(fileName + ': needs "Gross" and "Net" columns.');
     const compCols = head.slice(iG, iN);
-    const type = ix('Basic') >= 0 ? 'main' : 'offcycle';
+    // off-cycle registers carry incentives only (no agency fee, no Basic)
+    const has = c => compCols.some(x => norm(x) === norm(c));
+    const type = ix('Basic') >= 0 || has('Agency Fee') || !has('Incentives') ? 'main' : 'offcycle';
     const rows = [];
     let totalRow = null;
     for (const r of a.slice(hi + 1)) {
       const idc = r[ix('EmpID')];
       const ti = r.findIndex(c => norm(c) === 'total');
-      if (ti >= 0) { totalRow = r.slice(ti + 1); continue; }
+      if (ti >= 0) { totalRow = { rest: r.slice(ti + 1), net: r[iN] }; continue; }
       if (idc === '' || isNaN(Number(idc))) continue;
       const comps = {};
       compCols.forEach((c, k) => { comps[c] = num(r[iG + k]); });
@@ -143,7 +157,7 @@
     const first = a[hi + 1] || [];
     const year = num(first[ix('Year')]) || null;
     const month = String(first[ix('Month')] || '').trim();
-    const tv = totalRow ? totalRow.find(v => v !== '' && !isNaN(Number(v))) : undefined;
+    const tv = !totalRow ? undefined : (totalRow.net !== '' && totalRow.net != null && !isNaN(Number(totalRow.net))) ? totalRow.net : totalRow.rest.find(v => v !== '' && !isNaN(Number(v)));
     const regTotal = tv === undefined ? null : num(tv);
     const headText = a.slice(0, hi).map(r => r.filter(c => c !== '').join(' ')).join(' ');
     return { file: fileName, sheet: sn, type, compCols, rows, year, month, regTotal, headText };
@@ -168,102 +182,191 @@
     return out;
   }
 
-  function tagEmployee(id, emp, cfg, overrides, costMap, learned) {
+  function productKind(p, cfg) {
+    const u = String(p || '').trim().toUpperCase();
+    if (/HYBRID/.test(u)) return 'HYBRID';
+    if ((cfg.corporateProducts || []).includes(u)) return 'CORP';
+    if (/LOAN/.test(u) || u === 'SME ACCOUNTS') return 'LOANS';
+    if (/CARD/.test(u) || u === 'MANAGEMENT' || u === 'SALES') return 'CARDS';
+    if (u === 'ALL') return 'ALL';
+    return '';
+  }
+
+  // Tagging, in this order (the same steps as the manual JV working sheets, Aug-Oct 2026):
+  // saved fix > agency-fee-only staff > business unit rule (Corporate, DXB Support, Toufique, Rishi)
+  // > sales rule: SM -> CostCenter, BU + product + city -> CostCenter2, Process -> ClientContract > COSTNAME > exception
+  function tagEmployee(id, emp, cfg, overrides, costMap, learned, opts) {
+    opts = opts || {};
+    const U = x => String(x || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
     const o = overrides[id];
     const e = emp.get(id);
     const t = { client: '', cc: '', cc2: '', source: '', issues: [], review: '', e };
-    if (!e && !o) { t.issues.push('Not in employee report'); }
-    if (e) {
-      t.client = cfg.processClient[String(e.process).trim().toUpperCase()] || '';
-      const m = costMap.get(norm(e.costname));
-      const U = x => String(x || '').trim().toUpperCase();
-      if (e.costname && m && m.cc && m.cc2) { t.cc = m.cc; t.cc2 = m.cc2; t.source = 'COSTNAME'; }
-      else {
-        const d = cfg.buDefault[U(e.bu)];
-        const pre = { 'MINU': 'Minu', 'SIDDHARTHA': 'Sidharth' }[U(e.bu)];
-        const city = cfg.locationCity[U(e.location)];
-        const kind = /LOAN/.test(U(e.product)) ? 'Loans' : /CARD/.test(U(e.product)) ? 'Cards' : '';
-        const sm = cfg.sbuCC[U(e.sbu)];
-        const lr = learned && learned[U(e.sbu)];
-        const head = (cfg.buHead || {})[U(e.bu)];
-        const cc2 = pre && city && kind ? pre + ' ' + kind + (pre === 'Minu' && kind === 'Loans' && city === 'AUH' ? NB + ' ' : ' ') + '- ' + city : '';
-        if (cc2 && sm) { t.cc = sm; t.cc2 = cc2; t.source = 'SBU + product + location'; }
-        else if (cc2 && lr) {
-          t.cc = lr.cc; t.cc2 = cc2; t.source = 'SBU team majority';
-          t.review = lr.n + ' of ' + lr.tot + ' in SBU ' + e.sbu + ' have CostCenter ' + lr.cc;
-        } else if (cc2 && head) {
-          t.cc = head; t.cc2 = cc2; t.source = 'Business unit head';
-          t.review = 'SBU "' + e.sbu + '" not mapped; tagged to ' + head;
-        } else if (d) { t.cc = d[0]; t.cc2 = d[1]; t.source = 'Business unit rule'; }
-        else {
-          const why = [];
-          if (!sm && !lr && !head) why.push('SBU "' + e.sbu + '"');
-          if (!city) why.push('location "' + e.location + '"');
-          if (!kind) why.push('product "' + e.product + '"');
-          t.issues.push((e.costname ? 'COSTNAME "' + e.costname + '" not mapped' : 'No COSTNAME') + (why.length ? '; cannot use ' + why.join(', ') : ''));
-        }
-      }
-    }
     if (o) {
-      if (o.client != null) t.client = o.client;
-      if (o.cc) t.cc = o.cc;
-      if (o.cc2) t.cc2 = o.cc2;
-      t.source = 'Saved fix'; t.review = ''; t.issues = (t.cc && t.cc2) ? [] : ['Cost centre still blank'];
+      t.client = o.client || ''; t.cc = o.cc || ''; t.cc2 = o.cc2 || ''; t.source = 'Saved fix';
+      if (!(t.cc && t.cc2)) t.issues.push('Cost centre still blank');
+      return t;
     }
+    if (opts.agencyOnly) { t.cc = 'DXB Support IDCB'; t.cc2 = 'DXB Support IDCB'; t.source = 'Agency fee only (no salary paid)'; return t; }
+    if (!e) { t.issues.push('Not in employee report'); return t; }
+    const bank = U(e.process), bu = U(e.bu), sbu = U(e.sbu);
+    t.client = cfg.processClient[bank] || '';
+    const cm = e.costname ? costMap.get(norm(e.costname)) : null;
+    const byCostname = cm && cm.cc && cm.cc2;
+    const kind = productKind(e.product, cfg);
+    const city = cfg.locationCity[U(e.location)] || '';
+    const head = (cfg.buHead || {})[bu];
+    if (opts.costnameFirst) {
+      if (head && sbu === 'MANAGEMENT') { t.cc = head; t.cc2 = 'BS Head Cost'; t.source = 'Business head (BS Head Cost)'; return t; }
+      if (byCostname) { t.cc = cm.cc; t.cc2 = cm.cc2; t.source = 'COSTNAME'; return t; }
+    }
+    const d = (opts.buOverride || {})[bu] || cfg.buDefault[bu];
+    if (d) { t.cc = d[0]; t.cc2 = d[1]; t.source = 'Business unit rule (' + e.bu + ')'; if (bu === 'DXB SUPPORT') t.client = ''; return t; }
+    if (head) {
+      if (kind === 'HYBRID') {
+        t.cc = bank === 'EIB' ? 'EIB HYBRID' : 'ENBD Hybrid'; t.cc2 = 'Head office Cost'; t.source = 'Hybrid product';
+        return t;
+      }
+      const cc = cfg.sbuCC[sbu] || '';
+      const k = kind === 'ALL' ? 'CARDS' : kind;
+      const cc2 = kind === 'CORP' ? 'Head office Cost' : (cfg.teamCC2 || {})[bu + '|' + k + '|' + city] || '';
+      t.cc = cc; t.cc2 = cc2; t.source = 'SM + business unit + product + location';
+      if (kind === 'ALL') t.review = 'Product "ALL" taken as Cards';
+      const miss = [];
+      if (!cc) miss.push('SM "' + e.sbu + '" is not in the cost centre list');
+      if (!cc2) miss.push('no team for ' + e.bu + ' / ' + (e.product || 'blank product') + ' / ' + (e.location || 'blank location'));
+      if (!t.client && cc && opts.teamBank && opts.teamBank[cc]) {
+        t.client = cfg.processClient[opts.teamBank[cc]] || '';
+        t.review = 'Process "' + (e.process || '') + '" is not a bank - client taken from most of the ' + cc + ' team (' + opts.teamBank[cc] + ')';
+      }
+      if (!t.client) miss.push('Process "' + (e.process || '') + '" is not a bank');
+      if (miss.length && byCostname) {
+        if (!cc) t.cc = cm.cc;
+        if (!cc2) t.cc2 = cm.cc2;
+        t.source += ' + COSTNAME';
+        if (!t.client) { t.issues.push(miss[miss.length - 1]); return t; }
+        t.review = miss.join('; ') + ' - filled from COSTNAME';
+        return t;
+      }
+      if (miss.length) t.issues.push(miss.join('; '));
+      return t;
+    }
+    if (byCostname) { t.cc = cm.cc; t.cc2 = cm.cc2; t.source = 'COSTNAME'; t.review = 'Business unit "' + e.bu + '" has no rule - tagged from COSTNAME'; return t; }
+    t.issues.push('Business unit "' + (e.bu || '') + '" has no rule and no usable COSTNAME');
     return t;
   }
 
-  function detectGroup(reg, groups) {
-    const hay = norm(reg.file + ' ' + (reg.headText || ''));
-    for (const g of groups) {
-      const words = String(g.match || '').split('|').map(norm).filter(Boolean);
-      if (words.some(w => hay.includes(w))) return g.code;
+  // Picks the JV group from the register itself: file name, then the register's title rows,
+  // then its staff: known staff lists per payroll, then what most of its staff have in common in the employee report.
+  // The default group (IDMM) only wins when nothing more specific fits.
+  function detectGroup(reg, groups, emp, staff) {
+    const list = groups || [];
+    const def = list.find(g => g.code === 'IDMM') || list[list.length - 1] || { code: 'IDMM' };
+    const specific = list.filter(g => g !== def);
+    const words = g => String(g.match || '').split('|').map(norm).filter(Boolean);
+    const hit = (g, text) => words(g).some(w => text.includes(w));
+    const file = norm(reg.file);
+    let g = specific.find(x => hit(x, file));
+    if (g) return { code: g.code, why: 'from the file name' };
+    const head = norm(reg.headText || '');
+    g = specific.find(x => hit(x, head));
+    if (g) return { code: g.code, why: 'from the register title' };
+    const n = (reg.rows || []).length;
+    if (n && staff) {
+      let best = null;
+      for (const x of specific) {
+        if (x.mainOnly && reg.type === 'offcycle') continue;
+        const set = staff[x.code];
+        if (!set || !set.size) continue;
+        const k = reg.rows.filter(r => set.has(r.id)).length;
+        if (k / n >= 0.5 && (!best || k > best.k)) best = { code: x.code, k };
+      }
+      if (best) return { code: best.code, why: Math.round(100 * best.k / n) + '% of staff are on its staff list' };
     }
-    return '';
+    if (n) {
+      const votes = {}; let found = 0;
+      for (const r of reg.rows) {
+        const e = emp && emp.get ? emp.get(r.id) : null;
+        if (e) found++;
+        const text = norm([r.dept, r.empCC, e && e.bu, e && e.sbu, e && e.process, e && e.product, e && e.costname].filter(Boolean).join(' '));
+        const m = specific.find(x => !(x.mainOnly && reg.type === 'offcycle') && hit(x, text));
+        if (m) votes[m.code] = (votes[m.code] || 0) + 1;
+      }
+      const top = Object.entries(votes).sort((a, b) => b[1] - a[1])[0];
+      if (top && found && top[1] / found >= 0.5) return { code: top[0], why: Math.round(100 * top[1] / found) + '% of staff belong to it' };
+    }
+    return { code: def.code, why: hit(def, file) ? 'from the file name' : hit(def, head) ? 'from the register title' : 'main payroll (no other group fits)' };
   }
 
   function lastDay(year, month) {
     const m = MONTHS.findIndex(x => norm(x) === norm(month));
     return m < 0 || !year ? null : new Date(year, m + 1, 0);
   }
+  function tokens(reg) {
+    const m = MONTHS.findIndex(x => norm(x) === norm(reg.month));
+    return { Month: reg.month, Year: reg.year || '', Mon: m >= 0 ? MONTHS[m].slice(0, 3) : reg.month, YY: reg.year ? String(reg.year).slice(-2) : '' };
+  }
 
   // ---------- build JV ----------
-  function build(registers, emp, cfg, overrides, costMap) {
+  // teams: optional Map EmpID -> bank code, for payrolls whose staff are not in the employee report (DDM)
+  function build(registers, emp, cfg, overrides, costMap, teams) {
     const detail = [], exceptions = [], reviews = [], jvs = [];
-    const learned = learnSbu(emp, costMap, cfg.learnShare || 0.6);
     const jvCount = {};
     const fill = (tpl, o) => String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => o[k] != null ? o[k] : '');
+    const bsAccounts = new Set([cfg.payableAccount, cfg.provisionAccount]);
+    const U = x => String(x || '').trim().toUpperCase();
+    // most common bank per SM team, used for managers whose Process is not a bank (e.g. MANAGEMENT)
+    const tally = {};
+    for (const e of emp.values()) {
+      const cc = cfg.sbuCC[U(e.sbu)], b = U(e.process);
+      if (!cc || !cfg.processClient[b]) continue;
+      (tally[cc] = tally[cc] || {})[b] = (tally[cc][b] || 0) + 1;
+    }
+    const teamBank = Object.fromEntries(Object.entries(tally).map(([cc, t]) => [cc, Object.entries(t).sort((a, b) => b[1] - a[1])[0][0]]));
     for (const reg of registers) {
-      const grp = (cfg.groups || []).find(g => g.code === reg.group) || { code: reg.group || 'IDMM', name: reg.group || 'IDMM', sheet: 'IDMM', tagging: 'employee', remark: '{client}{cc}{cc2}' };
+      const grp = (cfg.groups || []).find(g => g.code === reg.group) || { code: reg.group || 'IDMM', name: reg.group || 'IDMM', sheet: 'Sheet1', tagging: 'employee', remark: '{client}{cc}{cc2}', offMode: 'provision' };
       const jvNo = jvCount[grp.code] = (jvCount[grp.code] || 0) + 1;
       const comps = cfg.components[reg.type] || [];
       const glOf = c => (comps.find(x => norm(x.col) === norm(c)) || {}).gl;
       const unknownCols = reg.compCols.filter(c => !glOf(c));
-      const ref = fill(reg.type === 'main' ? (grp.refMain || cfg.reference.main) : (grp.refOff || cfg.reference.offcycle), { Month: reg.month, Year: reg.year || '' });
+      const tk = tokens(reg);
+      const ref = fill(reg.type === 'main' ? (grp.refMain || cfg.reference.main) : (grp.refOff || cfg.reference.offcycle), tk);
       const groups = new Map();
       let netSum = 0;
       for (const r of reg.rows) {
-        let t;
+        let t = { client: '', cc: '', cc2: '', source: '', issues: [], review: '', e: null, bank: '' };
         if (grp.tagging === 'fixed') {
           const e = emp.get(r.id);
-          const bank = e ? String(e.process || '').trim().toUpperCase() : '';
-          t = { cc: grp.cc, cc2: grp.cc2, client: grp.client === '@bank' ? (cfg.processClient[bank] || '') : (grp.client || ''),
-                source: 'Group rule (' + grp.code + ')', issues: [], review: '', e, bank };
-        } else {
-          t = tagEmployee(r.id, emp, cfg, overrides, costMap, learned);
-          t.bank = t.e ? String(t.e.process || '').trim().toUpperCase() : '';
+          const o = overrides[r.id];
+          let bank = (teams && teams.get(r.id)) || (e ? U(e.process) : '');
+          let client = grp.client === '@bank' ? (cfg.processClient[U(bank)] || '') : (grp.client || '');
+          const issues = [];
+          if (o && o.client) { client = o.client; bank = bank || client; }
+          if (grp.client === '@bank' && !client) issues.push('No bank (team) for this employee - pick the client once');
+          t = { cc: grp.cc, cc2: grp.cc2, client, source: o && o.client ? 'Saved fix (client)' : 'Group rule (' + grp.code + ')', issues, review: '', e, bank: U(bank) };
         }
-        const compSum = r2(Object.values(r.comps).reduce((s, v) => s + v, 0));
-        if (Math.abs(compSum - r.net) > 0.01) t.issues.push('Components ' + compSum.toFixed(2) + ' do not add to Net ' + r.net.toFixed(2));
-        netSum += r.net;
+        // Same as the manual working: every item with its own account is taken as it is, and salary is
+        // Net less those items (so deductions the payroll capped or carried forward do not distort the JV).
+        const parts = {};
         for (const [c, v] of Object.entries(r.comps)) {
-          if (!v) continue;
           const gl = glOf(c) || cfg.fallbackGl;
+          if (!v || gl === cfg.fallbackGl) continue;
+          parts[gl] = (parts[gl] || 0) + v;
+        }
+        const salary = r2(r.net - Object.values(parts).reduce((s, v) => s + v, 0));
+        if (salary) parts[cfg.fallbackGl] = (parts[cfg.fallbackGl] || 0) + salary;
+        if (grp.tagging !== 'fixed') {
+          const agencyOnly = reg.type === 'main' && !salary && (parts['51000012'] || 0) > 0;
+          t = tagEmployee(r.id, emp, cfg, overrides, costMap, null, { agencyOnly, costnameFirst: !!grp.costnameFirst, buOverride: grp.buOverride, teamBank });
+          t.bank = t.e ? U(t.e.process) : '';
+        }
+        if (salary < -0.01) t.review = (t.review ? t.review + '; ' : '') + 'Salary is negative (' + salary.toFixed(2) + ') - check deductions';
+        netSum += r.net;
+        for (const [gl, v] of Object.entries(parts)) {
           const k = [gl, t.client, t.cc, t.cc2, /\{bank\}/.test(grp.remark || '') ? t.bank : ''].join('|');
           groups.set(k, (groups.get(k) || 0) + v);
         }
         const row = { group: grp.code, jv: jvNo, register: reg.type === 'main' ? 'Main payroll' : 'Off-cycle', file: reg.file, id: r.id, name: r.name, dept: r.dept,
-          bu: t.e ? t.e.bu : '', sbu: t.e ? t.e.sbu : '', location: t.e ? t.e.location : '', product: t.e ? t.e.product : '', process: t.e ? t.e.process : '', costname: t.e ? t.e.costname : '', status: t.e ? t.e.status : '',
+          bu: t.e ? t.e.bu : '', sbu: t.e ? t.e.sbu : '', location: t.e ? t.e.location : '', product: t.e ? t.e.product : '', process: t.e ? t.e.process : (t.bank || ''), costname: t.e ? t.e.costname : '', status: t.e ? t.e.status : '',
           client: t.client, cc: t.cc, cc2: t.cc2, source: t.source, review: t.review, net: r.net, comps: r.comps, issues: t.issues };
         detail.push(row);
         if (t.issues.length) exceptions.push(row);
@@ -272,19 +375,29 @@
       const date = lastDay(reg.year, reg.month);
       const lines = [];
       const keys = [...groups.keys()].sort();
+      let incentive = 0;
       for (const k of keys) {
         const amt = r2(groups.get(k));
         if (!amt) continue;
         const [gl, client, cc, cc2, bank] = k.split('|');
-        const rm = fill(grp.remark || '{client}{cc}{cc2}', { client, cc, cc2, bank: bank || client, Month: reg.month, Year: reg.year || '', group: grp.name });
-        lines.push({ jv: jvNo, gl, client, cc, cc2, dr: amt > 0 ? amt : null, cr: amt < 0 ? -amt : null, remarks: rm || ref });
+        const bs = bsAccounts.has(gl);
+        const rm = fill(grp.remark || '{client}{cc}{cc2}', Object.assign({ client, cc, cc2, bank: bank || client, group: grp.name, ref, gllabel: (cfg.glLabel || {})[gl] || '' }, tk));
+        lines.push({ jv: jvNo, gl, client: bs ? '' : client, cc: bs ? '' : cc, cc2: bs ? '' : cc2, dr: amt > 0 ? amt : null, cr: amt < 0 ? -amt : null, remarks: rm || ref });
+        if (reg.type === 'offcycle' && gl === '50002003') incentive += amt;
+      }
+      incentive = r2(incentive);
+      const pc = grp.payableTagged ? { client: '', cc: grp.cc || '', cc2: grp.cc2 || '' } : { client: '', cc: '', cc2: '' };
+      if (reg.type === 'offcycle' && (grp.offMode || 'provision') === 'provision' && incentive) {
+        // expense against the provision, then the provision paid out through Salary Payable
+        lines.push({ jv: jvNo, gl: cfg.provisionAccount, client: '', cc: '', cc2: '', dr: incentive < 0 ? -incentive : null, cr: incentive > 0 ? incentive : null, remarks: ref });
+        lines.push({ jv: jvNo, gl: cfg.provisionAccount, client: '', cc: '', cc2: '', dr: incentive > 0 ? incentive : null, cr: incentive < 0 ? -incentive : null, remarks: fill('Provision for Incentives - {Mon} {YY}', tk) });
       }
       const drSum = r2(lines.reduce((s, l) => s + (l.dr || 0) - (l.cr || 0), 0));
-      lines.push({ jv: jvNo, gl: cfg.payableAccount, client: '', cc: '', cc2: '', dr: drSum < 0 ? -drSum : null, cr: drSum > 0 ? drSum : null, remarks: ref });
+      lines.push(Object.assign({ jv: jvNo, gl: cfg.payableAccount, dr: drSum < 0 ? -drSum : null, cr: drSum > 0 ? drSum : null, remarks: ref }, pc));
       jvs.push({ group: grp.code, groupName: grp.name, sheet: grp.sheet || grp.code, jv: jvNo, type: reg.type, file: reg.file, ref, date, year: reg.year, month: reg.month, lines,
         netSum: r2(netSum), payable: drSum, regTotal: reg.regTotal, employees: reg.rows.length, unknownCols });
     }
-    return { jvs, detail, exceptions, reviews, learned };
+    return { jvs, detail, exceptions, reviews, learned: {} };
   }
 
   // ---------- write Bulk JV workbook ----------
@@ -328,5 +441,6 @@
     return m;
   }
 
-  G.SalJV = { DEFAULTS, norm, r2, parseEmployeeReport, mergeEmployeeRows, indexEmployees, parseRegister, detectGroup, build, writeWorkbook, costMapFrom, MONTHS };
+  const VERSION = '6';
+  G.SalJV = { VERSION, DEFAULTS, norm, r2, parseEmployeeReport, indexEmployees, parseRegister, detectGroup, tagEmployee, productKind, build, writeWorkbook, costMapFrom, MONTHS };
 })(typeof window !== 'undefined' ? window : globalThis);
