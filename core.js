@@ -92,6 +92,21 @@
     return Object.values(best).map(x => x.row);
   }
 
+  function mergeEmployeeRows(baseRows, uploadedRows) {
+    const rows = [], byCard = new Map();
+    const addOrReplace = row => {
+      const card = idOf(row && row[0]);
+      if (card && byCard.has(card)) rows[byCard.get(card)] = row;
+      else {
+        if (card) byCard.set(card, rows.length);
+        rows.push(row);
+      }
+    };
+    for (const row of baseRows || []) addOrReplace(row);
+    for (const row of uploadedRows || []) addOrReplace(row);
+    return rows;
+  }
+
   function indexEmployees(rows) {
     const m = new Map();
     for (const r of rows) m.set(r[0], { card: r[0], code: r[1], status: r[2], bu: r[3], sbu: r[4], process: r[5], product: r[6], location: r[7], costname: r[8] });
@@ -313,5 +328,5 @@
     return m;
   }
 
-  G.SalJV = { DEFAULTS, norm, r2, parseEmployeeReport, indexEmployees, parseRegister, detectGroup, build, writeWorkbook, costMapFrom, MONTHS };
+  G.SalJV = { DEFAULTS, norm, r2, parseEmployeeReport, mergeEmployeeRows, indexEmployees, parseRegister, detectGroup, build, writeWorkbook, costMapFrom, MONTHS };
 })(typeof window !== 'undefined' ? window : globalThis);

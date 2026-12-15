@@ -13,7 +13,7 @@ Everything runs in the browser. Pay registers and the employee report are read o
 | `dims.json` | Valid ClientContract / CostCenter / CostCenter2 values |
 | `seed_costname.json` | COSTNAME → CostCenter / CostCenter2 starting map |
 
-The employee report is **not** stored in this repo. Upload it on the page (step 1); the browser keeps it until a newer one is uploaded.
+The employee report is **not** stored in this repo. Upload it on the page (step 1); uploaded employees replace matching built-in records by CardNumber, new employees are added, and built-in employees absent from the upload are retained. The page shows the upload source and merged employee count. The merged report is saved in the shared store when available, with a browser-local fallback, until a newer report is uploaded or the built-in report is restored.
 
 ## Using it
 
