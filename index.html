@@ -37,8 +37,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<details id="ver"><summary id="verText">Version 9 · 16 Dec 2026</summary>
+<details id="ver"><summary id="verText">Version 10 · 16 Dec 2026</summary>
 <ul>
+<li><b>v10 · 16 Dec 2026</b>: download stays locked until every item in step 3 is settled: cost centres picked or confirmed, rule tags kept or changed, tagging that changed since the last JV (and new staff) accepted or reverted, and JV checks ticked. The base for "last JV" starts from the posted October 2026 JV and moves forward with each download.</li>
 <li><b>v9 · 16 Dec 2026</b>: the page always loads the matching core.js and lists, so an old copy kept by the browser is never used after an update.</li>
 <li><b>v8 · 16 Dec 2026</b>: also reads split payroll files (e.g. OCT-B2-DMM.xlsx, NOV_B1_IDMM.xlsx, Salary Register_Nov'26-B2 - MERIDIAN.xlsx) taking B1 / B2 from the file name; files for the same batch are merged into one JV per group: entity files (DMM, Meridian, Inno, IDMM) are used over an All file, and copies are used only when nothing else is loaded; staff in two used files are counted once.</li>
 <li><b>v7 · 16 Dec 2026</b>: reads Salary Register workbooks (B1 / B2 tabs): B1 on cycle 1-15 = salary, B1 off cycle 1-15 = first incentive batch, B2 off cycle 16-30 = second incentive batch; split by entity (IDES, IDMM, IES, SMS = IDMM; DMM = Meydan; Meridian); register tags used for staff not in the employee report.</li>
@@ -126,6 +127,8 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
         <div id="sbuFix"></div>
         <div id="exc"></div>
         <div id="rev"></div>
+        <div id="chg"></div>
+        <div id="chk"></div>
         <details class="card" id="fixBox"><summary id="fixSum">Saved fixes</summary><div class="scroll"><table class="stack" id="fixes"></table></div></details>
         <details class="card" id="prevBox">
           <summary>JV lines preview</summary>
@@ -180,7 +183,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="core.js?v=9"></script>
+<script src="core.js?v=10"></script>
 <script>
 {
 const S = window.SalJV, $ = id => document.getElementById(id);
@@ -193,7 +196,7 @@ const local = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
-const L = { cfg: 'saljv.cfg.v1', ov: 'saljv.overrides.v1', emp: 'saljv.emp.v1', cn: 'saljv.costname.v1', sbu: 'saljv.sbu.v1' };
+const L = { cfg: 'saljv.cfg.v1', ov: 'saljv.overrides.v1', emp: 'saljv.emp.v1', cn: 'saljv.costname.v1', sbu: 'saljv.sbu.v1', last: 'saljv.lasttags.v1' };
 const CHUNK = 300;
 
 let BASE = null, DIMS = {cc: [], cc2: [], clients: [], accounts: {}}, SEED = [], STAFF = {}, TEAMS = new Map();
@@ -201,6 +204,12 @@ let cfg = structuredClone(S.DEFAULTS);
 let overrides = {}, sbuSaved = {}, cnSaved = {}, costList = [];
 let empRows = null, empSrc = null, regs = [], result = null, batchRaw = [];
 let db = null, mode = 'loading';
+// tags used in the last JV per EmpID ([client, cc, cc2]); a different tag this month must be confirmed before download
+let LAST = {}, LASTFROM = '', chg = [];
+const accepted = new Set();   // JV checks accepted in this session
+const nt = s => String(s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+const sameTag = (a, b) => a.every((x, i) => nt(x) === nt(b[i]));
+const tagTxt = a => a.map(x => vis(x || '-')).join(' · ');
 
 /* ---------- shared store (page database), with this-browser fallback ---------- */
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
@@ -210,12 +219,17 @@ async function loadShared() {
   try { db = await withTimeout(window.claude ? window.claude.use('db') : Promise.resolve(null), 10000); } catch (e) { db = null; }
   if (!db) return false;
   try {
-    const [fx, sb, cn, st, em] = await withTimeout(Promise.all([
+    const [fx, sb, cn, st, em, lt] = await withTimeout(Promise.all([
       db.collection('fixes').get(), db.collection('sbu').get(), db.collection('costname').get(),
-      db.doc('settings/main').get(), db.doc('emp/meta').get()]), 15000);
+      db.doc('settings/main').get(), db.doc('emp/meta').get(), db.doc('tags/last').get()]), 15000);
     overrides = {}; for (const d of docs(fx)) if (d.id) overrides[d.id] = {client: d.client || '', cc: d.cc || '', cc2: d.cc2 || '', name: d.name || '', at: d.at || 0};
     sbuSaved = {}; for (const d of docs(sb)) if (d.sbu) sbuSaved[d.sbu] = d.cc || '';
     cnSaved = {}; for (const d of docs(cn)) if (d.costname) cnSaved[d.costname] = {cc: d.cc || '', cc2: d.cc2 || ''};
+    if (lt && lt.exists && lt.data().chunks) {
+      const m = lt.data(), v = {};
+      for (let i = 0; i < m.chunks; i++) { const c = await db.doc('lasttags/c' + i).get(); if (c.exists) Object.assign(v, JSON.parse(c.data().tags || '{}')); }
+      if (Object.keys(v).length === m.n) { LAST = v; LASTFROM = m.from || 'last JV downloaded'; }
+    }
     if (st.exists && st.data().cfg) { try { applyCfg(JSON.parse(st.data().cfg)); } catch (e) {} }
     if (em.exists) {
       const m = em.data(), parts = [];
@@ -228,6 +242,7 @@ async function loadShared() {
 function loadLocal() {
   overrides = local.get(L.ov, {}); sbuSaved = local.get(L.sbu, {}); cnSaved = local.get(L.cn, {});
   const c = local.get(L.cfg, null); if (c) applyCfg(c);
+  const lt = local.get(L.last, null); if (lt && lt.tags && Object.keys(lt.tags).length) { LAST = lt.tags; LASTFROM = lt.from || 'last JV downloaded'; }
   const up = local.get(L.emp, null); if (up && up.rows) { empRows = up.rows; empSrc = up; }
 }
 const put = async (path, data) => { if (db) await db.doc(path).set(data); };
@@ -235,6 +250,16 @@ const drop_ = async path => { if (db) await db.doc(path).delete(); };
 async function saveFix(id, o) {
   overrides[id] = o; local.set(L.ov, overrides);
   try { await put('fixes/' + id, {id, client: o.client || '', cc: o.cc || '', cc2: o.cc2 || '', name: o.name || '', at: Date.now()}); } catch (e) { flag(e); }
+}
+async function saveLast(from) {
+  if (from) LASTFROM = from;
+  local.set(L.last, {tags: LAST, from: LASTFROM, at: Date.now()});
+  if (!db) return;
+  try {
+    const ent = Object.entries(LAST), n = Math.ceil(ent.length / CHUNK) || 1;
+    for (let i = 0; i < n; i++) await db.doc('lasttags/c' + i).set({tags: JSON.stringify(Object.fromEntries(ent.slice(i * CHUNK, (i + 1) * CHUNK)))});
+    await db.doc('tags/last').set({chunks: n, n: ent.length, from: LASTFROM, at: Date.now()});
+  } catch (e) { flag(e); }
 }
 async function removeFix(id) { delete overrides[id]; local.set(L.ov, overrides); try { await drop_('fixes/' + id); } catch (e) { flag(e); } }
 async function saveSbu(sbu, cc) {
@@ -268,7 +293,7 @@ function applyCfg(c) {
 function mergedSbu() { return Object.assign({}, S.DEFAULTS.sbuCC, Object.fromEntries(Object.entries(sbuSaved).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), v]))); }
 function mergedCost() { return SEED.map(x => cnSaved[x.costname] ? {costname: x.costname, ...cnSaved[x.costname]} : x).concat(Object.entries(cnSaved).filter(([k]) => !SEED.some(x => x.costname === k)).map(([k, v]) => ({costname: k, ...v}))); }
 
-const PAGE_VERSION = '9';
+const PAGE_VERSION = '10';
 function checkVersion() {
   const cv = S.VERSION || 'old';
   if (cv !== PAGE_VERSION) {
@@ -283,6 +308,7 @@ async function boot() {
   BASE = b; DIMS = d; SEED = s;
   try { const st = await get('seed_staff.json'); STAFF = Object.fromEntries(Object.entries(st).map(([k, v]) => [k, new Set(v)])); } catch (e) { STAFF = {}; }
   try { TEAMS = new Map(Object.entries(await get('seed_teams.json'))); } catch (e) { TEAMS = new Map(); }
+  try { const lt = await get('seed_lasttags.json'); LAST = lt.tags || {}; LASTFROM = lt.from || ''; } catch (e) { LAST = {}; }
   empRows = BASE.rows; empSrc = BASE;
   loadLocal(); showEmp(); renderSettings(); run();
   const ok = await loadShared();
@@ -420,7 +446,59 @@ function run() {
   setGroups(good);
   const ov = Object.fromEntries(Object.entries(overrides).map(([k, v]) => [k, {client: v.client, cc: v.cc, cc2: v.cc2}]));
   result = good.length ? S.build(good, S.indexEmployees(empRows), cfg, ov, S.costMapFrom(costList), TEAMS) : null;
-  renderFigs(); renderFix(); renderReview(); renderFixes(); renderPrev(); renderDl();
+  chg = tagChanges();
+  renderFigs(); renderFix(); renderReview(); renderChg(); renderChecks(); renderFixes(); renderPrev(); renderDl();
+}
+
+/* ---------- exception handling: nothing downloads until these are settled ---------- */
+const fixedGroups = () => new Set((cfg.groups || []).filter(g => g.tagging === 'fixed').map(g => g.code));
+function tagChanges() {
+  if (!result) return [];
+  const fx = fixedGroups(), skip = new Set(result.exceptions.concat(result.reviews).map(r => r.id)), out = [];
+  for (const d of result.detail) {
+    if (fx.has(d.group) || /^Saved fix|^Agency fee only/.test(d.source) || skip.has(d.id)) continue;
+    const now = [d.client, d.cc, d.cc2], was = LAST[d.id];
+    if (!was) out.push(Object.assign({}, d, {was: null, kind: 'new'}));
+    else if (!sameTag(was, now)) out.push(Object.assign({}, d, {was, kind: 'changed'}));
+  }
+  return out;
+}
+function jvChecks(g) {
+  if (!result) return [];
+  const out = [];
+  for (const j of result.jvs.filter(x => !g || x.group === g)) {
+    const dr = j.lines.reduce((s, l) => s + (l.dr || 0), 0), cr = j.lines.reduce((s, l) => s + (l.cr || 0), 0);
+    if (Math.abs(dr - cr) >= 0.005) out.push({k: j.group + '|' + j.jv + '|bal', j, text: 'Debits ' + fmt(dr) + ' and credits ' + fmt(cr) + ' do not match', hard: true});
+    if (j.regTotal != null && Math.abs(j.regTotal - j.payable) >= 0.01) out.push({k: j.group + '|' + j.jv + '|tie', j, text: 'Payable ' + fmt(j.payable) + ' is not the register total ' + fmt(j.regTotal) + ' (difference ' + fmt(S.r2(j.payable - j.regTotal)) + ')'});
+    if (j.unknownCols && j.unknownCols.length) out.push({k: j.group + '|' + j.jv + '|cols|' + j.unknownCols.join(','), j, text: 'New pay columns with no GL account, taken into salary: ' + j.unknownCols.join(', ')});
+  }
+  return out;
+}
+function openItems(g) {
+  if (!result) return {exc: 0, rev: 0, chg: 0, chk: 0, hard: 0, total: 0};
+  const ids = rows => new Set(rows.filter(r => !g || r.group === g).map(r => r.id)).size;
+  const ck = jvChecks(g);
+  const o = {exc: ids(result.exceptions), rev: ids(result.reviews), chg: ids(chg), chk: ck.filter(c => !c.hard && !accepted.has(c.k)).length, hard: ck.filter(c => c.hard).length};
+  o.total = o.exc + o.rev + o.chg + o.chk + o.hard;
+  return o;
+}
+const openTxt = o => [o.exc && o.exc + ' need a cost centre', o.rev && o.rev + ' to review', o.chg && o.chg + ' tagging changes or new staff to confirm', o.chk && o.chk + ' JV checks to accept', o.hard && o.hard + ' JV not balanced'].filter(Boolean).join(', ');
+
+function renderChg() {
+  if (!result || !chg.length) { $('chg').innerHTML = ''; return; }
+  const byId = uniq(chg), nNew = byId.filter(r => r.kind === 'new').length, nCh = byId.length - nNew;
+  $('chg').innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><b>Tagging changed since last JV (${nCh}) · New staff (${nNew})</b><button id="useAll">Use new tagging for all</button></div>
+    <p class="small mute" style="margin:4px 0 10px">Compared with the tagging used in the ${esc(LASTFROM || 'last JV')}. <b>Use new</b> accepts this month's tagging (it becomes the base for next month). <b>Keep last</b> saves last month's tagging as a fix for the EmpID. For new staff, check the tagging and press Use new, or change it.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>EmpID</th><th>Name</th><th>Group</th><th>From report</th><th>Last JV</th><th>Now</th><th></th></tr></thead><tbody>` +
+    byId.map(e => `<tr><td>${esc(e.id)}</td><td>${esc(e.name)}</td><td class="small">${esc(e.group)}</td><td class="small">${esc([e.bu, e.sbu, e.product, e.location, e.process].filter(Boolean).join(' · '))}</td>
+      <td class="small">${e.was ? esc(tagTxt(e.was)) : '<span class="pill warn">New</span>'}</td><td class="small"><b>${esc(tagTxt([e.client, e.cc, e.cc2]))}</b></td>
+      <td><div class="row" style="flex-wrap:nowrap"><button data-use="${esc(e.id)}">Use new</button>${e.was ? `<button data-keep="${esc(e.id)}">Keep last</button>` : `<button data-chgfix="${esc(e.id)}">Change</button>`}</div></td></tr>`).join('') +
+    '</tbody></table></div></div>';
+}
+function renderChecks() {
+  const ck = jvChecks();
+  $('chk').innerHTML = !ck.length ? '' : `<div class="card"><b>JV checks (${ck.length})</b><p class="small mute" style="margin:4px 0 10px">Check each point against the register. Tick it to allow the download; a JV that does not balance cannot be downloaded.</p>` +
+    ck.map(c => `<label class="row small" style="margin:6px 0;align-items:flex-start;gap:8px">${c.hard ? '<span class="pill warn">Fix</span>' : `<input type="checkbox" data-acc="${esc(c.k)}"${accepted.has(c.k) ? ' checked' : ''}>`}<span><b>${esc(c.j.group)} · JV ${esc(c.j.jv)}</b> (${esc(c.j.file || '')}): ${esc(c.text)}</span></label>`).join('') + '</div>';
 }
 
 const uniq = rows => { const seen = new Set(); return rows.filter(e => !seen.has(e.id) && seen.add(e.id)); };
@@ -433,7 +511,7 @@ function renderFigs() {
   const tie = result.jvs.every(j => j.regTotal == null || Math.abs(j.regTotal - j.payable) < 0.01);
   const bal = Math.abs(dr - cr) < 0.005;
   const figs = [
-    ['Employee lines', n, ''], ['Need a cost centre', ex, ex ? 'bad' : 'ok'], ['Tagged by rule, please review', rv, rv ? '' : 'ok'],
+    ['Employee lines', n, ''], ['Need a cost centre', ex, ex ? 'bad' : 'ok'], ['Tagged by rule, please review', rv, rv ? 'bad' : 'ok'], ['Tagging changes / new staff', uniq(chg).length, chg.length ? 'bad' : 'ok'],
     ['Total debits (AED)', fmt(dr), ''], ['Balanced', bal ? 'Yes' : 'No', bal ? 'ok' : 'bad'],
     ['Ties to register total', tie ? 'Yes' : 'No', tie ? 'ok' : 'bad']
   ];
@@ -444,7 +522,7 @@ const pickRow = (e, cls) => `<tr><td>${esc(e.id)}</td><td>${esc(e.name)}</td><td
   <td><select data-id="${esc(e.id)}" data-k="client">${opts(DIMS.clients, e.client, '(none)')}</select></td>
   <td><select data-id="${esc(e.id)}" data-k="cc">${opts(DIMS.cc, e.cc)}</select></td>
   <td><select data-id="${esc(e.id)}" data-k="cc2">${opts(DIMS.cc2, e.cc2)}</select></td>
-  ${cls === 'rev' ? `<td><button data-ok="${esc(e.id)}">Keep</button></td>` : ''}</tr>`;
+  ${cls === 'rev' ? `<td><button data-ok="${esc(e.id)}">Keep</button></td>` : `<td><button data-ok="${esc(e.id)}"${e.cc && e.cc2 && (e.client || !/No bank/.test(e.issues.join())) ? '' : ' disabled title="Pick the missing tagging first"'}>Confirm</button></td>`}</tr>`;
 
 function renderFix() {
   if (!result) { $('sbuFix').innerHTML = $('exc').innerHTML = ''; return; }
@@ -458,15 +536,15 @@ function renderFix() {
   const rows = uniq(result.exceptions);
   $('exc').innerHTML = !rows.length
     ? '<div class="msg ok">No employee is missing a cost centre.</div>'
-    : `<div class="card"><b>Need a cost centre (${rows.length})</b><p class="small mute" style="margin:4px 0 10px">Your choice is saved against the EmpID and used automatically next time.</p>
-    <div class="scroll"><table class="stack"><thead><tr><th>EmpID</th><th>Name</th><th>From report</th><th>Issue</th><th>ClientContract</th><th>CostCenter</th><th>CostCenter2</th></tr></thead><tbody>` +
+    : `<div class="card"><b>Need a cost centre (${rows.length})</b><p class="small mute" style="margin:4px 0 10px">Pick the tagging, or press Confirm if what is shown is right (ClientContract can stay "(none)"). Your choice is saved against the EmpID and used automatically next time.</p>
+    <div class="scroll"><table class="stack"><thead><tr><th>EmpID</th><th>Name</th><th>From report</th><th>Issue</th><th>ClientContract</th><th>CostCenter</th><th>CostCenter2</th><th></th></tr></thead><tbody>` +
     rows.map(e => pickRow(e, 'exc')).join('') + '</tbody></table></div></div>';
 }
 
 function renderReview() {
   const rows = result ? uniq(result.reviews) : [];
   $('rev').innerHTML = !rows.length ? '' : `<div class="card"><div class="row" style="justify-content:space-between"><b>Tagged by rule, please review (${rows.length})</b><button id="keepAll">Keep all as tagged</button></div>
-    <p class="small mute" style="margin:4px 0 10px">These were tagged automatically from the SBU's team or the business unit head. They are already in the JV. Keep or change: either way the choice is saved for the EmpID.</p>
+    <p class="small mute" style="margin:4px 0 10px">These were tagged automatically from the SBU's team or the business unit head. Keep or change each one before downloading: either way the choice is saved for the EmpID.</p>
     <div class="scroll"><table class="stack"><thead><tr><th>EmpID</th><th>Name</th><th>From report</th><th>Why</th><th>ClientContract</th><th>CostCenter</th><th>CostCenter2</th><th></th></tr></thead><tbody>` +
     rows.map(e => pickRow(e, 'rev')).join('') + '</tbody></table></div></div>';
 }
@@ -482,6 +560,7 @@ function renderFixes() {
 
 document.addEventListener('change', async e => {
   const t = e.target;
+  if (t.dataset.acc) { t.checked ? accepted.add(t.dataset.acc) : accepted.delete(t.dataset.acc); renderFigs(); renderDl(); return; }
   if (t.dataset.sbu) { await saveSbu(t.dataset.sbu, t.value); run(); renderSettings(); }
   else if (t.dataset.id) {
     const d = result.detail.find(x => x.id === t.dataset.id) || {};
@@ -494,6 +573,10 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.ok) { const d = result.detail.find(x => x.id === t.dataset.ok); await saveFix(d.id, {client: d.client, cc: d.cc, cc2: d.cc2, name: d.name}); run(); }
   else if (t.id === 'keepAll') { t.disabled = true; for (const d of uniq(result.reviews)) await saveFix(d.id, {client: d.client, cc: d.cc, cc2: d.cc2, name: d.name}); run(); }
+  else if (t.dataset.use) { const d = chg.find(x => x.id === t.dataset.use); if (d) { LAST[d.id] = [d.client, d.cc, d.cc2]; await saveLast(); } run(); }
+  else if (t.id === 'useAll') { t.disabled = true; for (const d of chg) LAST[d.id] = [d.client, d.cc, d.cc2]; await saveLast(); run(); }
+  else if (t.dataset.keep) { const d = chg.find(x => x.id === t.dataset.keep); if (d && d.was) await saveFix(d.id, {client: d.was[0], cc: d.was[1], cc2: d.was[2], name: d.name}); run(); }
+  else if (t.dataset.chgfix) { const d = chg.find(x => x.id === t.dataset.chgfix); if (d) { await saveFix(d.id, {client: d.client, cc: '', cc2: '', name: d.name}); run(); $('exc').scrollIntoView({behavior: 'smooth'}); } }
   else if (t.dataset.del) { await removeFix(t.dataset.del); run(); }
   else if (t.dataset.delsbu) { await saveSbu(t.dataset.delsbu, ''); delete sbuSaved[t.dataset.delsbu]; run(); renderSettings(); }
 });
@@ -517,26 +600,31 @@ const groupsInResult = () => result ? [...new Set(result.jvs.map(j => j.group))]
 const defName = g => { const j = result.jvs.find(x => x.group === g); return `Bulk JV - Salary ${j.month} ${j.year} - ${j.groupName}.xlsx`; };
 function renderDl() {
   const gs = groupsInResult();
-  const ex = result ? uniq(result.exceptions).length : 0;
-  $('dlMsg').textContent = !result ? 'Add a pay register first.' : ex ? ex + ' employees still need a cost centre: their lines go out with blank cost centres.' : 'Ready.';
+  const all = openItems();
+  $('dlMsg').innerHTML = !result ? 'Add a pay register first.' : all.total ? '<b style="color:var(--red)">Download is locked until step 3 is settled:</b> ' + esc(openTxt(all)) + '.' : 'All tagging confirmed. Ready.';
   $('dlList').innerHTML = gs.map(g => {
     const js = result.jvs.filter(j => j.group === g);
-    const tot = js.reduce((s, j) => s + j.payable, 0);
+    const tot = js.reduce((s, j) => s + j.payable, 0), o = openItems(g);
     if (!names[g]) names[g] = defName(g);
     return `<div class="dlrow"><div><b>${esc(g)}</b> <span class="mute">${esc(js[0].groupName)} · sheet "${esc(js[0].sheet)}" · ${js.length} JV · ${esc(fmt(tot))}</span></div>
-      <div class="row"><input type="text" data-fn="${esc(g)}" value="${esc(names[g])}" aria-label="File name for ${esc(g)}" style="flex:1;min-width:220px"><button class="go" data-dl="${esc(g)}">Download</button></div></div>`;
+      <div class="row"><input type="text" data-fn="${esc(g)}" value="${esc(names[g])}" aria-label="File name for ${esc(g)}" style="flex:1;min-width:220px"><button class="go" data-dl="${esc(g)}"${o.total ? ' disabled' : ''}>Download</button></div>
+      ${o.total ? `<p class="small" style="margin:6px 0 0;color:var(--red)">Settle first: ${esc(openTxt(o))}</p>` : ''}</div>`;
   }).join('');
 }
 $('dlList').addEventListener('input', e => { if (e.target.dataset.fn) names[e.target.dataset.fn] = e.target.value; });
 $('dlList').addEventListener('click', async e => {
   const b = e.target.closest('[data-dl]'); if (!b || !result) return;
   const g = b.dataset.dl; let name = (names[g] || defName(g)).trim();
+  const o = openItems(g);
+  if (o.total) { $('dlMsg').textContent = 'Not downloaded. Settle first: ' + openTxt(o) + '.'; return; }
   if (!/\.xlsx$/i.test(name)) name += '.xlsx';
   try {
     const blob = new Blob([S.writeWorkbook(result, cfg, g)], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     if (downloads) await downloads.save({filename: name, data: blob});
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
     $('dlMsg').textContent = 'Saved ' + name;
+    const fx = fixedGroups();
+    if (!fx.has(g)) { for (const d of result.detail.filter(x => x.group === g && !/^Agency fee only/.test(x.source))) LAST[d.id] = [d.client, d.cc, d.cc2]; const j = result.jvs.find(x => x.group === g); await saveLast(g + ' JV ' + j.month + ' ' + j.year); }
     await logRun(g, name);
   } catch (err) { $('dlMsg').textContent = err && err.code === 'declined' ? 'Download cancelled.' : 'Could not save: ' + (err && (err.message || err.code) || err); }
 });
@@ -615,6 +703,7 @@ $('resetAll').addEventListener('click', async () => { cfg = structuredClone(S.DE
 
 boot().catch(e => { $('empName').textContent = 'Could not load the built-in data: ' + e.message; });
 }
+
 </script>
 </body>
 </html>

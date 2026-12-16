@@ -571,6 +571,6 @@
     return m;
   }
 
-  const VERSION = '9';
+  const VERSION = '10';
   G.SalJV = { VERSION, DEFAULTS, mergeBatches, filePriority, isBatchWorkbook, parseBatchWorkbook, monthYearOf, norm, r2, parseEmployeeReport, indexEmployees, parseRegister, detectGroup, tagEmployee, productKind, build, writeWorkbook, costMapFrom, MONTHS };
 })(typeof window !== 'undefined' ? window : globalThis);
