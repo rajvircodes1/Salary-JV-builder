@@ -36,8 +36,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<details id="ver"><summary id="verText">Version 6 · 15 Dec 2026</summary>
+<details id="ver"><summary id="verText">Version 8 · 16 Dec 2026</summary>
 <ul>
+<li><b>v8 · 16 Dec 2026</b>: also reads split payroll files (e.g. OCT-B2-DMM.xlsx, NOV_B1_IDMM.xlsx, Salary Register_Nov'26-B2 - MERIDIAN.xlsx) taking B1 / B2 from the file name; files for the same batch are merged into one JV per group: entity files (DMM, Meridian, Inno, IDMM) are used over an All file, and copies are used only when nothing else is loaded; staff in two used files are counted once.</li>
+<li><b>v7 · 16 Dec 2026</b>: reads Salary Register workbooks (B1 / B2 tabs): B1 on cycle 1-15 = salary, B1 off cycle 1-15 = first incentive batch, B2 off cycle 16-30 = second incentive batch; split by entity (IDES, IDMM, IES, SMS = IDMM; DMM = Meydan; Meridian); register tags used for staff not in the employee report.</li>
 <li><b>v6 · 15 Dec 2026</b>: rules checked against Aug-Oct 2026 JVs; tagging by business unit, SM, product, location and Process; salary = Net less other items; IDMM incentives through 22010109; Back Office and BOU groups; staff lists for group detection; version label.</li>
 <li><b>v5 · 14 Dec 2026</b>: JV group picked from the register (no dropdown); employee report updates instead of replacing.</li>
 <li><b>v4 · 14 Dec 2026</b>: JV groups with unique codes; one file per group.</li>
@@ -105,7 +107,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
       <div class="body">
         <label class="drop" id="drop">
           <b>Drop pay register files here, or choose files</b>
-          <span class="mute small">Main payroll and off-cycle registers. Each becomes its own JV number.</span>
+          <span class="mute small">PeopleStrong pay registers, or a Salary Register workbook with B1 / B2 tabs. Each register or batch becomes its own JV number.</span>
           <input type="file" id="regFile" accept=".xlsx,.xls" multiple>
         </label>
         <div id="regList"></div>
@@ -195,7 +197,7 @@ const CHUNK = 300;
 let BASE = null, DIMS = {cc: [], cc2: [], clients: [], accounts: {}}, SEED = [], STAFF = {}, TEAMS = new Map();
 let cfg = structuredClone(S.DEFAULTS);
 let overrides = {}, sbuSaved = {}, cnSaved = {}, costList = [];
-let empRows = null, empSrc = null, regs = [], result = null;
+let empRows = null, empSrc = null, regs = [], result = null, batchRaw = [];
 let db = null, mode = 'loading';
 
 /* ---------- shared store (page database), with this-browser fallback ---------- */
@@ -264,7 +266,7 @@ function applyCfg(c) {
 function mergedSbu() { return Object.assign({}, S.DEFAULTS.sbuCC, Object.fromEntries(Object.entries(sbuSaved).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), v]))); }
 function mergedCost() { return SEED.map(x => cnSaved[x.costname] ? {costname: x.costname, ...cnSaved[x.costname]} : x).concat(Object.entries(cnSaved).filter(([k]) => !SEED.some(x => x.costname === k)).map(([k, v]) => ({costname: k, ...v}))); }
 
-const PAGE_VERSION = '6';
+const PAGE_VERSION = '8';
 function checkVersion() {
   const cv = S.VERSION || 'old';
   if (cv !== PAGE_VERSION) {
@@ -350,12 +352,19 @@ function showMerge() {
 }
 
 /* ---------- registers ---------- */
+let regNotes = [];
 async function addRegs(files) {
   for (const f of files) {
     try {
       const wb = XLSX.read(await f.arrayBuffer(), {type: 'array'});
-      const r = S.parseRegister(wb, f.name);
-      regs = regs.filter(x => x.file !== f.name).concat(r);
+      if (S.isBatchWorkbook(wb, f.name)) {
+        // Salary Register workbook: B1 / B2 tabs (or a split file named ...B1... / ...B2...), split by batch and entity
+        batchRaw = batchRaw.filter(x => x.sourceFile !== f.name).concat(S.parseBatchWorkbook(wb, f.name, cfg));
+        regs = regs.filter(x => !x.mergeKey).concat(S.mergeBatches(batchRaw));
+      } else {
+        const r = S.parseRegister(wb, f.name);
+        regs = regs.filter(x => x.file !== f.name).concat(r);
+      }
     } catch (e) { regs.push({file: f.name, error: e.message}); }
   }
   regs.sort((a, b) => (a.type === 'main' ? 0 : 1) - (b.type === 'main' ? 0 : 1));
@@ -368,20 +377,35 @@ const dz = $('drop');
 dz.addEventListener('drop', e => addRegs([...e.dataTransfer.files].filter(f => /\.xlsx?$/i.test(f.name))));
 
 function renderRegs() {
-  if (!regs.length) { $('regList').innerHTML = '<p class="mute small" style="margin:0">No registers yet. Salary data stays in this browser and is never saved.</p>'; return; }
+  if (!regs.length) { regNotes = []; batchRaw = []; $('regList').innerHTML = '<p class="mute small" style="margin:0">No registers yet. Salary data stays in this browser and is never saved.</p>'; return; }
   const ok = regs.filter(x => !x.error);
   setGroups(ok);
   const gname = code => (cfg.groups.find(g => g.code === code) || {name: code}).name;
-  $('regList').innerHTML = '<div class="scroll"><table class="stack"><thead><tr><th>File</th><th>JV group</th><th>Type</th><th>Month</th><th class="n">Employees</th><th class="n">Register total</th><th></th></tr></thead><tbody>' +
+  // the same salary must not come from both a PeopleStrong register and a Salary Register B1 tab
+  const dup = [...new Set(ok.filter(r => r.batch === 'B1' && r.type === 'main' && ok.some(x => !x.batch && x.type === 'main' && x.group === r.group && x.month === r.month)).map(r => gname(r.group) + ' ' + r.month))];
+  const warn = dup.length ? `<p class="small" style="margin:0 0 8px;color:var(--red)"><b>Check:</b> salary for ${esc(dup.join(', '))} is in both a PeopleStrong register and a B1 tab. Remove one, or salary is booked twice.</p>` : '';
+  const notes = regNotes.length ? `<p class="small mute" style="margin:0 0 8px">${regNotes.map(esc).join('<br>')}</p>` : '';
+  $('regList').innerHTML = warn + notes + '<div class="scroll"><table class="stack"><thead><tr><th>File</th><th>JV group</th><th>Type</th><th>Month</th><th class="n">Employees</th><th class="n">Register total</th><th></th></tr></thead><tbody>' +
     regs.map((r, i) => r.error
       ? `<tr><td>${esc(r.file)}</td><td colspan="5"><span class="pill warn">Not read</span> ${esc(r.error)}</td><td><button data-rm="${i}">Remove</button></td></tr>`
-      : `<tr><td>${esc(r.file)}</td><td><b>${esc(gname(r.group))}</b> <span class="mute small">(${esc(r.group)})</span><div class="small mute">${esc(r.groupWhy || '')}</div></td><td><span class="pill ${r.type === 'main' ? 'main' : 'off'}">${r.type === 'main' ? 'Main payroll' : 'Off-cycle'}</span></td><td>${esc(r.month)} ${esc(r.year)}</td><td class="n">${r.rows.length}</td><td class="n">${fmt(r.regTotal)}</td><td><button data-rm="${i}">Remove</button></td></tr>`).join('') +
+      : `<tr><td>${esc(r.file)}</td><td><b>${esc(gname(r.group))}</b> <span class="mute small">(${esc(r.group)})</span><div class="small mute">${esc(r.groupWhy || '')}</div></td><td><span class="pill ${r.type === 'main' ? 'main' : 'off'}">${esc(r.label || (r.type === 'main' ? 'Main payroll' : 'Off-cycle'))}</span></td><td>${esc(r.month)} ${esc(r.year)}</td><td class="n">${r.rows.length}</td><td class="n">${fmt(r.regTotal)}</td><td><button data-rm="${i}">Remove</button></td></tr>`).join('') +
     '</tbody></table></div>';
 }
-$('regList').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { regs.splice(+b.dataset.rm, 1); run(); } });
+$('regList').addEventListener('click', e => {
+  const b = e.target.closest('[data-rm]'); if (!b) return;
+  const r = regs[+b.dataset.rm];
+  if (r && r.mergeKey) {
+    batchRaw = batchRaw.filter(x => [x.presetGroup, x.batch, x.type, x.month, x.year].join('|') !== r.mergeKey);
+    regs = regs.filter(x => !x.mergeKey).concat(S.mergeBatches(batchRaw));
+  } else regs.splice(+b.dataset.rm, 1);
+  run();
+});
 function setGroups(list) {
   const emp = empRows ? S.indexEmployees(empRows) : null;
-  for (const r of list) { const d = S.detectGroup(r, cfg.groups, emp, STAFF); r.group = d.code; r.groupWhy = d.why; }
+  for (const r of list) {
+    if (r.presetGroup) { r.group = r.presetGroup; continue; }
+    const d = S.detectGroup(r, cfg.groups, emp, STAFF); r.group = d.code; r.groupWhy = d.why;
+  }
 }
 
 const opts = (list, cur, blank = '— choose —') => `<option value="">${blank}</option>` + list.map(v => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(vis(v))}</option>`).join('');

@@ -55,11 +55,11 @@
       { code: 'NITIN_DDM', name: 'Nitin DDM', sheet: 'Sheet1', match: 'ddm|nitin', tagging: 'fixed', cc: 'Nitin - DDM', cc2: 'Nitin - DDM', client: '@bank', offMode: 'direct', payableTagged: true,
         refMain: 'Salary Expense -  DDM {Mon} {YY}', refOff: 'Salary Expense -  DDM {Mon} {YY}', remark: 'Nitin {bank} {gllabel}' },
       { code: 'MERIDIAN', name: 'Meridian', sheet: 'Meridian', match: 'meridian', tagging: 'employee', offMode: 'provision',
-        refMain: 'IDMM Meridian MOL Salary {Month} {YY}', refOff: 'IDMM Meridian Offcycle Incentive {Month} {YY}', remark: '{client}{cc}{cc2}' },
+        refMain: 'IDMM Meridian MOL Salary {Month} {YY}', refOff: 'IDMM Meridian Offcycle Incentive {Month} {YY}', refOff2: 'IDMM Meridian Incentive batch 16 -30 {Month} {YY}', remark: '{client}{cc}{cc2}' },
       { code: 'MEYDAN', name: 'Meydan', sheet: 'Meydan', match: 'meydan|dmm_', tagging: 'employee', offMode: 'provision',
-        refMain: 'IDMM Meydan Salary {Mon} {YY}', refOff: 'IDMM Meydan Incentives {Mon} {YY}', remark: '{client}{cc}{cc2}' },
+        refMain: 'IDMM Meydan Salary {Mon} {YY}', refOff: 'IDMM Meydan Offcycle Incentive {Month} {YY}', refOff2: 'IDMM Meydan Incentives {Mon} {YY}', remark: '{client}{cc}{cc2}' },
       { code: 'IDMM', name: 'IDMM', sheet: 'Sheet1', match: 'idmm|mol|innovation driven marketing', tagging: 'employee', offMode: 'provision',
-        refMain: 'IDMM First Batch Salary {Mon} {YY}', refOff: 'IDMM First Batch Incentives - {Mon} {YY}', remark: '{client}{cc}{cc2}' }
+        refMain: 'IDMM First Batch Salary {Mon} {YY}', refOff: 'IDMM First Batch Incentives - {Mon} {YY}', refOff2: 'IDMM Second Batch Incentives - {Mon} {YY}', remark: '{client}{cc}{cc2}' }
     ],
     reference: { main: 'IDMM First Batch Salary {Mon} {YY}', offcycle: 'IDMM First Batch Incentives - {Mon} {YY}' },
     // Process (bank) -> ClientContract, from Client&CC list-2025
@@ -77,7 +77,7 @@
       'MASROOR 1': 'MASROOR-1', 'MASOROR 1': 'MASROOR-1', 'MASROOR 2': 'MASROOR-2', 'MINU': 'Minu', 'NADEEM': 'NADEEM', 'NAYEEM': 'Nayeem', 'OVAIS': 'OVAIS', 'RICKY': 'Ricky',
       'SAYED FAHAD': 'SAYED FAHAD', 'SHADAB': 'Shadab', 'SHADAB KHAN': 'SHADAB KHAN', 'SIDDHARTHA': 'Sidhartha', 'SIDDHARTHA 1': 'Sidhartha - 1', 'VIRENDRA': 'VIRENDRA',
       'FAHAD ANSARI': 'FAHAD AL ANZARI', 'VENKAT': 'VENKAT', 'VINOD': 'VINOD', 'NISHANT': 'NISHANT', 'TAMER': 'Tamer', 'DEEPAK': 'DEEPAK', 'RISHI': 'Rishi Tandom',
-      'MOHASIN': 'Mohasin', 'SHAGEESH': 'Mohasin', 'SAJISH': 'Minu', 'AYMAN': 'Toufique', 'TOUFIQUE': 'Toufique'
+      'MOHASIN': 'Mohasin', 'SHAGEESH': 'Mohasin', 'SAJISH': 'Minu', 'SAJISH SIVANKUTTY': 'Minu', 'AYMAN': 'Toufique', 'TOUFIQUE': 'Toufique'
     },
     buHead: { 'MINU': 'Minu', 'SIDDHARTHA': 'Sidhartha', 'TOUFIQUE': 'Toufique', 'RISHI': 'Rishi Tandom' },
     locationCity: { 'AL GURG TOWER 3': 'DXB', 'BUSINESS VILLAGE': 'DXB', 'AL DURRAH (GARHOUD)': 'DXB', 'AL DURRAH': 'DXB', 'CITY AVENUE': 'DXB', 'DUBAI': 'DXB',
@@ -92,6 +92,8 @@
       'CORPORATE': ['Head office Cost', 'Head office Cost'], 'HEAD OFFICE': ['Head office Cost', 'Head office Cost'],
       'RISHI': ['Rishi Tandom', 'Rishi Tandom'], 'TOUFIQUE': ['Toufique', 'Toufique'], 'DXB SUPPORT': ['DXB Support IDCB', 'DXB Support IDCB']
     },
+    // Salary Register workbooks (B1 / B2 tabs): Entity or Sponsor Company -> JV group
+    entityGroup: { 'IDES': 'IDMM', 'IDMM': 'IDMM', 'IES': 'IDMM', 'SMS': 'IDMM', 'DMM': 'MEYDAN', 'MEYDAN': 'MEYDAN', 'MERIDIAN': 'MERIDIAN' },
     corporateProducts: ['CORPORATE', 'COMPLIANCE', 'HR', 'ADMIN', 'FINANCE', 'IT', 'STRATEGY', 'OPERATIONS'],
     learnShare: 0.6
   };
@@ -179,6 +181,85 @@
       const [cc, n] = Object.entries(t).sort((a, b) => b[1] - a[1])[0];
       if (tot >= 3 && n / tot >= share) out[k] = { cc, n, tot };
     }
+    return out;
+  }
+
+  // ---------- Salary Register workbook (B1 / B2 tabs) ----------
+  // B1 tab: "ON CYCLE - 1 to 15" = salary (MOL), "Off Cycle - 1 to 15" = first incentive batch.
+  // B2 tab: "Offcycle - 16 to 30" = second incentive batch. Each tab is split by Entity / Sponsor Company.
+  // batch comes from the tab name (OCT_B1, Nov - B2) or, for split files with a plain tab name, from the file name (OCT-B2-DMM.xlsx)
+  function isBatchWorkbook(wb, fileName) {
+    return wb.SheetNames.some(n => (batchOf(n) || batchOf(fileName || '', true)) && /on cycle|off ?cycle/i.test(JSON.stringify((XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, range: 0, defval: '' }) || []).slice(0, 4))));
+  }
+  function batchOf(name, anywhere) {
+    const n = String(name).toUpperCase().replace(/\.XLSX?$/, '').replace(/[^A-Z0-9]+/g, ' ').trim();
+    const m = anywhere ? n.match(/(?:^| |\d)B([12])(?: |$)/) : n.match(/(?:^| )B([12])$/);
+    return m ? 'B' + m[1] : '';
+  }
+  function monthYearOf(text) {
+    const t = String(text).toLowerCase();
+    let mi = -1, pos = 1e9, end = -1;
+    MONTHS.forEach((m, i) => {
+      const re = new RegExp('(^|[^a-z])(' + m.toLowerCase() + '|' + m.slice(0, 4).toLowerCase() + '|' + m.slice(0, 3).toLowerCase() + ')(?![a-z])', 'g');
+      let x;
+      while ((x = re.exec(t))) { const p = x.index + x[1].length; if (p < pos) { pos = p; mi = i; end = p + x[2].length; } }
+    });
+    let year = null;
+    const y4 = t.match(/20\d\d/);
+    if (y4) year = Number(y4[0]);
+    else if (end >= 0) { const y2 = t.slice(end).match(/^[\s'_-]*(\d\d)(?!\d)/); if (y2) year = 2000 + Number(y2[1]); }
+    return { month: mi >= 0 ? MONTHS[mi] : '', year };
+  }
+  function parseBatchWorkbook(wb, fileName, cfg) {
+    const out = [];
+    const fileMY = monthYearOf(fileName);
+    for (const name of wb.SheetNames) {
+      const batch = batchOf(name) || batchOf(fileName, true);
+      if (!batch) continue;
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+      const hi = aoa.findIndex((r, i) => i < 10 && r.some(c => norm(c) === 'erp id'));
+      if (hi < 0) continue;
+      const head = aoa[hi].map(c => String(c).trim());
+      const find = (...names) => { for (const n of names) { const i = head.findIndex(h => norm(h) === norm(n)); if (i >= 0) return i; } return -1; };
+      const findRe = re => head.findIndex(h => re.test(h));
+      const iId = find('ERP ID'), iCode = find('Emp Code'), iName = find('Emp Name'), iEnt = find('Entity', 'Sponsor Company'), iDept = find('Department');
+      const iSbu = find('SBU'), iBu = find('Business UNIT'), iProc = find('Process'), iProd = find('Product'), iLoc = find('LOC', 'State', 'Location');
+      const cols = batch === 'B1'
+        ? [{ i: findRe(/^on cycle\s*-?\s*1\s*to\s*15$/i), type: 'main', label: 'Salary (on cycle 1-15)' },
+           { i: findRe(/^off\s*cycle\s*-?\s*1\s*to\s*15$/i), type: 'offcycle', label: 'Incentive (off cycle 1-15)' }]
+        : [{ i: findRe(/^off\s*cycle\s*-?\s*16\s*to\s*3[01]$/i), type: 'offcycle', label: 'Incentive (off cycle 16-30)' }];
+      if (cols.every(c => c.i < 0)) continue;
+      const sm = monthYearOf(name);
+      const my = { month: sm.month || fileMY.month, year: sm.year || fileMY.year || new Date().getFullYear() };
+      const num = v => { const n = Number(String(v).replace(/,/g, '').trim()); return isFinite(n) ? n : 0; };
+      for (const c of cols) {
+        if (c.i < 0) continue;
+        const byGroup = new Map();
+        for (const r of aoa.slice(hi + 1)) {
+          const amt = r2(num(r[c.i]));
+          if (!amt) continue;
+          // ERP ID joins to the employee report; new staff without one are kept under their Emp Code
+          let id = String(r[iId] == null ? '' : r[iId]).trim().replace(/\.0+$/, '');
+          if (!/\d/.test(id)) id = iCode >= 0 ? String(r[iCode]).trim() : '';
+          if (!id) continue;
+          const ent = String(iEnt >= 0 ? r[iEnt] : '').trim().toUpperCase();
+          const code = (cfg.entityGroup || {})[ent] || 'IDMM';
+          if (!byGroup.has(code)) byGroup.set(code, { rows: [], ents: new Set(), tags: new Map() });
+          const g = byGroup.get(code);
+          g.ents.add(ent || 'blank');
+          g.rows.push({ ent: ent || 'BLANK', id, name: iName >= 0 ? String(r[iName]).trim() : '', dept: iDept >= 0 ? String(r[iDept]).trim() : '', empCC: '', net: amt,
+            comps: c.type === 'main' ? { 'Gross': amt } : { 'Incentives': amt } });
+          g.tags.set(id, { card: id, code: '', status: '', bu: iBu >= 0 ? String(r[iBu]).trim() : '', sbu: iSbu >= 0 ? String(r[iSbu]).trim() : '',
+            process: iProc >= 0 ? String(r[iProc]).trim() : '', product: iProd >= 0 ? String(r[iProd]).trim() : '', location: iLoc >= 0 ? String(r[iLoc]).trim() : '', costname: '', fromRegister: true });
+        }
+        for (const [code, g] of byGroup) {
+          out.push({ priority: filePriority(fileName), file: fileName + ' · ' + name + ' · ' + c.label + (byGroup.size > 1 ? ' · ' + [...g.ents].join('/') : ''), sourceFile: fileName, sheet: name, batch,
+            type: c.type, month: my.month, year: my.year, headText: '', rows: g.rows, compCols: c.type === 'main' ? ['Gross'] : ['Incentives'],
+            regTotal: r2(g.rows.reduce((s, x) => s + x.net, 0)), presetGroup: code, ents: [...g.ents], groupWhy: 'Entity ' + [...g.ents].join(', ') + ' in ' + name, tags: g.tags, label: batch + ' ' + c.label });
+        }
+      }
+    }
+    if (!out.length) throw new Error(fileName + ': no B1 / B2 tab with ON CYCLE / Off Cycle columns found.');
     return out;
   }
 
@@ -306,6 +387,52 @@
     return { Month: reg.month, Year: reg.year || '', Mon: m >= 0 ? MONTHS[m].slice(0, 3) : reg.month, YY: reg.year ? String(reg.year).slice(-2) : '' };
   }
 
+  // Which split file to trust: entity files (DMM, Meridian, Inno, IDMM ...) are the ones paid, then an "All" file, then copies.
+  function filePriority(name) {
+    const n = String(name).toLowerCase();
+    if (/copy|\(\d+\)/.test(n)) return 0;
+    if (/(^|[^a-z])(dmm|meydan|meridian|inno|idmm|ides|ies|sms)([^a-z]|$)/.test(n)) return 2;
+    return 1;
+  }
+  // All batch files loaded are merged into one register per JV group + batch + column + month.
+  // Within it, each Entity / Sponsor Company is taken from the highest-priority files that hold it
+  // (entity files over the All file, All over copies); staff found in two of those files are counted once.
+  function mergeBatches(list) {
+    const keyOf = r => [r.presetGroup, r.batch, r.type, r.month, r.year].join('|');
+    const groups = new Map();
+    for (const r of list) { const k = keyOf(r); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+    const out = [];
+    for (const [k, regs] of groups) {
+      const ents = new Set(regs.flatMap(r => r.rows.map(x => x.ent)));
+      const seen = new Map(), rows = [], tags = new Map(), usedF = new Set(), skipF = new Set();
+      let same = 0, diff = 0;
+      const cand = [];
+      regs.forEach((r, order) => r.rows.forEach(x => cand.push({ x, r, order })));
+      for (const ent of ents) {
+        const holders = regs.filter(r => r.rows.some(x => x.ent === ent));
+        const top = Math.max(...holders.map(r => r.priority || 0));
+        for (const r of holders) if ((r.priority || 0) !== top) skipF.add(r.sourceFile);
+        for (const c of cand) if (c.x.ent === ent && (c.r.priority || 0) === top) c.keep = true;
+      }
+      // the same person in two kept files (e.g. moved sponsor between versions): the higher-priority file wins
+      cand.filter(c => c.keep).sort((a, b) => (b.r.priority || 0) - (a.r.priority || 0) || a.order - b.order).forEach(({ x, r }) => {
+        usedF.add(r.sourceFile);
+        if (!seen.has(x.id)) { seen.set(x.id, x.net); rows.push(x); if (r.tags && r.tags.get(x.id)) tags.set(x.id, r.tags.get(x.id)); return; }
+        if (Math.abs(seen.get(x.id) - x.net) < 0.01) same++; else diff++;
+      });
+      const notUsed = [...skipF].filter(f => !usedF.has(f)), partly = [...skipF].filter(f => usedF.has(f));
+      let why = 'From ' + [...usedF].join(', ');
+      if (notUsed.length) why += ' · not used: ' + notUsed.join(', ') + ' (entity files loaded instead)';
+      if (partly.length) why += ' · ' + partly.join(', ') + ' used only for entities with no entity file';
+      if (same + diff) why += ' · ' + (same + diff) + ' staff in two files, counted once' + (diff ? ' (' + diff + ' with a different amount - entity file kept, check)' : '');
+      why += ' · Entity ' + [...ents].join(', ');
+      const r0 = regs[0];
+      out.push(Object.assign({}, r0, { file: r0.label + ' · ' + r0.presetGroup, sources: [...usedF], rows, tags,
+        regTotal: r2(rows.reduce((s, x) => s + x.net, 0)), groupWhy: why, conflicts: diff, mergeKey: k }));
+    }
+    return out;
+  }
+
   // ---------- build JV ----------
   // teams: optional Map EmpID -> bank code, for payrolls whose staff are not in the employee report (DDM)
   function build(registers, emp, cfg, overrides, costMap, teams) {
@@ -329,7 +456,9 @@
       const glOf = c => (comps.find(x => norm(x.col) === norm(c)) || {}).gl;
       const unknownCols = reg.compCols.filter(c => !glOf(c));
       const tk = tokens(reg);
-      const ref = fill(reg.type === 'main' ? (grp.refMain || cfg.reference.main) : (grp.refOff || cfg.reference.offcycle), tk);
+      const ref = fill(reg.type === 'main' ? (grp.refMain || cfg.reference.main) : (reg.batch === 'B2' && grp.refOff2 ? grp.refOff2 : (grp.refOff || cfg.reference.offcycle)), tk);
+      // Salary Register tabs carry their own tags: used when the employee is not in the employee report
+      const empR = reg.tags ? { get: id => { const e = emp.get(id); return e && e.bu ? e : (reg.tags.get(id) || e); }, values: () => emp.values() } : emp;
       const groups = new Map();
       let netSum = 0;
       for (const r of reg.rows) {
@@ -356,16 +485,17 @@
         if (salary) parts[cfg.fallbackGl] = (parts[cfg.fallbackGl] || 0) + salary;
         if (grp.tagging !== 'fixed') {
           const agencyOnly = reg.type === 'main' && !salary && (parts['51000012'] || 0) > 0;
-          t = tagEmployee(r.id, emp, cfg, overrides, costMap, null, { agencyOnly, costnameFirst: !!grp.costnameFirst, buOverride: grp.buOverride, teamBank });
+          t = tagEmployee(r.id, empR, cfg, overrides, costMap, null, { agencyOnly, costnameFirst: !!grp.costnameFirst, buOverride: grp.buOverride, teamBank });
+          if (t.e && t.e.fromRegister && t.source && t.source !== 'Saved fix') t.source += ' (tags from register)';
           t.bank = t.e ? U(t.e.process) : '';
         }
-        if (salary < -0.01) t.review = (t.review ? t.review + '; ' : '') + 'Salary is negative (' + salary.toFixed(2) + ') - check deductions';
+        if (salary < -0.01 && !reg.tags) t.review = (t.review ? t.review + '; ' : '') + 'Salary is negative (' + salary.toFixed(2) + ') - check deductions';
         netSum += r.net;
         for (const [gl, v] of Object.entries(parts)) {
           const k = [gl, t.client, t.cc, t.cc2, /\{bank\}/.test(grp.remark || '') ? t.bank : ''].join('|');
           groups.set(k, (groups.get(k) || 0) + v);
         }
-        const row = { group: grp.code, jv: jvNo, register: reg.type === 'main' ? 'Main payroll' : 'Off-cycle', file: reg.file, id: r.id, name: r.name, dept: r.dept,
+        const row = { group: grp.code, jv: jvNo, register: reg.label || (reg.type === 'main' ? 'Main payroll' : 'Off-cycle'), file: reg.file, id: r.id, name: r.name, dept: r.dept,
           bu: t.e ? t.e.bu : '', sbu: t.e ? t.e.sbu : '', location: t.e ? t.e.location : '', product: t.e ? t.e.product : '', process: t.e ? t.e.process : (t.bank || ''), costname: t.e ? t.e.costname : '', status: t.e ? t.e.status : '',
           client: t.client, cc: t.cc, cc2: t.cc2, source: t.source, review: t.review, net: r.net, comps: r.comps, issues: t.issues };
         detail.push(row);
@@ -441,6 +571,6 @@
     return m;
   }
 
-  const VERSION = '6';
-  G.SalJV = { VERSION, DEFAULTS, norm, r2, parseEmployeeReport, indexEmployees, parseRegister, detectGroup, tagEmployee, productKind, build, writeWorkbook, costMapFrom, MONTHS };
+  const VERSION = '8';
+  G.SalJV = { VERSION, DEFAULTS, mergeBatches, filePriority, isBatchWorkbook, parseBatchWorkbook, monthYearOf, norm, r2, parseEmployeeReport, indexEmployees, parseRegister, detectGroup, tagEmployee, productKind, build, writeWorkbook, costMapFrom, MONTHS };
 })(typeof window !== 'undefined' ? window : globalThis);
