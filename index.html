@@ -37,8 +37,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<details id="ver"><summary id="verText">Version 10 · 16 Dec 2026</summary>
+<details id="ver"><summary id="verText">Version 11 · 16 Dec 2026</summary>
 <ul>
+<li><b>v11 · 16 Dec 2026</b>: master data. The page ships with the 14 Dec 2026 employee report as the master, so no report upload is needed each month. Uploads and tagging fixes update the master and are used from the next pay register. New buttons: Download master report (Excel, with each person's tagging; its Saved fixes sheet can be edited and uploaded back) and Download for GitHub (emp_base.json, to make the master the same on every PC).</li>
 <li><b>v10 · 16 Dec 2026</b>: download stays locked until every item in step 3 is settled: cost centres picked or confirmed, rule tags kept or changed, tagging that changed since the last JV (and new staff) accepted or reverted, and JV checks ticked. The base for "last JV" starts from the posted October 2026 JV and moves forward with each download.</li>
 <li><b>v9 · 16 Dec 2026</b>: the page always loads the matching core.js and lists, so an old copy kept by the browser is never used after an update.</li>
 <li><b>v8 · 16 Dec 2026</b>: also reads split payroll files (e.g. OCT-B2-DMM.xlsx, NOV_B1_IDMM.xlsx, Salary Register_Nov'26-B2 - MERIDIAN.xlsx) taking B1 / B2 from the file name; files for the same batch are merged into one JV per group: entity files (DMM, Meridian, Inno, IDMM) are used over an All file, and copies are used only when nothing else is loaded; staff in two used files are counted once.</li>
@@ -92,13 +93,16 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
       <h2>Employee report</h2>
       <div class="body">
         <div class="card row" style="justify-content:space-between">
-          <div><b id="empName">Loading built-in report…</b><div class="mute small" id="empInfo"></div></div>
+          <div><b id="empName">Loading master data…</b><div class="mute small" id="empInfo"></div></div>
           <div class="row">
             <label class="drop" style="min-height:44px;padding:0 18px;border-style:solid;border-radius:22px" tabindex="-1">Upload new report<input type="file" id="empFile" accept=".xlsx,.xls"></label>
+            <button id="mDl">Download master report</button>
+            <button id="mGit" title="Replace emp_base.json in GitHub with this file so every PC uses the same master">Download for GitHub</button>
           </div>
         </div>
+        <p id="mMsg" class="small mute" style="margin:0"></p>
         <div id="empChanges"></div>
-        <p class="mute small" style="margin:0">Uploading a new report updates the built-in report: tagging changes are applied and new staff are added. Staff not in the new file are kept. Join key: pay register EmpID = CardNumber in the report. Tagging order (same as the manual JV working): saved fix for the EmpID; staff paid only the agency fee go to DXB Support IDCB; Corporate, Toufique, Rishi and DXB Support by business unit; sales staff by SM (CostCenter), business unit + product + location (CostCenter2) and Process (ClientContract); COSTNAME only when these are missing.</p>
+        <p class="mute small" style="margin:0">No need to upload the report every month: the page keeps a master and tags every pay register from it. Upload a report only when there are new staff or changes; the master is updated (changes applied, new staff added, staff not in the file kept) and used from the next pay register. Anyone not in the master comes up under Check tagging. "Download master report" gives the master with each person's tagging in Excel. "Download for GitHub" gives emp_base.json: replace it in GitHub so every PC and browser starts from the same master and saved fixes. Join key: pay register EmpID = CardNumber in the report. Tagging order (same as the manual JV working): saved fix for the EmpID; staff paid only the agency fee go to DXB Support IDCB; Corporate, Toufique, Rishi and DXB Support by business unit; sales staff by SM (CostCenter), business unit + product + location (CostCenter2) and Process (ClientContract); COSTNAME only when these are missing.</p>
       </div>
     </div>
   </section>
@@ -183,7 +187,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="core.js?v=10"></script>
+<script src="core.js?v=11"></script>
 <script>
 {
 const S = window.SalJV, $ = id => document.getElementById(id);
@@ -222,9 +226,10 @@ async function loadShared() {
     const [fx, sb, cn, st, em, lt] = await withTimeout(Promise.all([
       db.collection('fixes').get(), db.collection('sbu').get(), db.collection('costname').get(),
       db.doc('settings/main').get(), db.doc('emp/meta').get(), db.doc('tags/last').get()]), 15000);
-    overrides = {}; for (const d of docs(fx)) if (d.id) overrides[d.id] = {client: d.client || '', cc: d.cc || '', cc2: d.cc2 || '', name: d.name || '', at: d.at || 0};
-    sbuSaved = {}; for (const d of docs(sb)) if (d.sbu) sbuSaved[d.sbu] = d.cc || '';
-    cnSaved = {}; for (const d of docs(cn)) if (d.costname) cnSaved[d.costname] = {cc: d.cc || '', cc2: d.cc2 || ''};
+    const shf = {}; for (const d of docs(fx)) if (d.id) shf[d.id] = {client: d.client || '', cc: d.cc || '', cc2: d.cc2 || '', name: d.name || '', at: d.at || 0};
+    overrides = newer(newer(BASE.fixes, local.get(L.ov, {})), shf);
+    sbuSaved = Object.assign({}, BASE.sbu || {}, local.get(L.sbu, {})); for (const d of docs(sb)) if (d.sbu) sbuSaved[d.sbu] = d.cc || '';
+    cnSaved = Object.assign({}, BASE.costname || {}, local.get(L.cn, {})); for (const d of docs(cn)) if (d.costname) cnSaved[d.costname] = {cc: d.cc || '', cc2: d.cc2 || ''};
     if (lt && lt.exists && lt.data().chunks) {
       const m = lt.data(), v = {};
       for (let i = 0; i < m.chunks; i++) { const c = await db.doc('lasttags/c' + i).get(); if (c.exists) Object.assign(v, JSON.parse(c.data().tags || '{}')); }
@@ -234,16 +239,17 @@ async function loadShared() {
     if (em.exists) {
       const m = em.data(), parts = [];
       for (let i = 0; i < m.chunks; i++) { const c = await db.doc('empchunks/c' + i).get(); if (c.exists) parts.push(...JSON.parse(c.data().rows)); }
-      if (parts.length === m.n) { empRows = parts; empSrc = {source: m.source, loaded: m.loaded, rows: parts, history: (() => { try { return JSON.parse(m.history || '[]'); } catch (e) { return []; } })()}; }
+      if (parts.length === m.n) { const sh = {source: m.source, loaded: m.loaded, rows: parts, savedAt: m.at || 0, history: (() => { try { return JSON.parse(m.history || '[]'); } catch (e) { return []; } })()}; if (!empSrc || (sh.savedAt || 0) >= (empSrc.savedAt || 0)) { empRows = parts; empSrc = sh; } }
     }
     return true;
   } catch (e) { db = null; return false; }
 }
+function newer(base, mine) { const o = Object.assign({}, base || {}); for (const [k, v] of Object.entries(mine || {})) if (!o[k] || !(o[k].at > (v && v.at || 0))) o[k] = v; return o; }
 function loadLocal() {
-  overrides = local.get(L.ov, {}); sbuSaved = local.get(L.sbu, {}); cnSaved = local.get(L.cn, {});
+  overrides = newer(BASE.fixes, local.get(L.ov, {})); sbuSaved = Object.assign({}, BASE.sbu || {}, local.get(L.sbu, {})); cnSaved = Object.assign({}, BASE.costname || {}, local.get(L.cn, {}));
   const c = local.get(L.cfg, null); if (c) applyCfg(c);
-  const lt = local.get(L.last, null); if (lt && lt.tags && Object.keys(lt.tags).length) { LAST = lt.tags; LASTFROM = lt.from || 'last JV downloaded'; }
-  const up = local.get(L.emp, null); if (up && up.rows) { empRows = up.rows; empSrc = up; }
+  const lt = local.get(L.last, null); if (lt && lt.tags && Object.keys(lt.tags).length && (lt.at || 0) >= (BASE.savedAt || 0)) { LAST = lt.tags; LASTFROM = lt.from || 'last JV downloaded'; }
+  const up = local.get(L.emp, null); if (up && up.rows && up.rows.length && (up.savedAt || 0) >= (BASE.savedAt || 0)) { empRows = up.rows; empSrc = up; }
 }
 const put = async (path, data) => { if (db) await db.doc(path).set(data); };
 const drop_ = async path => { if (db) await db.doc(path).delete(); };
@@ -273,12 +279,13 @@ async function saveCn(costname, cc, cc2) {
 function cfgToSave() { const c = structuredClone(cfg); delete c.sbuCC; return c; }
 async function saveCfg() { local.set(L.cfg, cfgToSave()); try { await put('settings/main', {cfg: JSON.stringify(cfgToSave()), at: Date.now()}); } catch (e) { flag(e); } }
 async function saveEmp(src) {
+  src.savedAt = Date.now();
   local.set(L.emp, src);
   if (!db) return;
   try {
     const n = Math.ceil(src.rows.length / CHUNK);
     for (let i = 0; i < n; i++) await db.doc('empchunks/c' + i).set({rows: JSON.stringify(src.rows.slice(i * CHUNK, (i + 1) * CHUNK))});
-    await db.doc('emp/meta').set({source: src.source, loaded: src.loaded, history: JSON.stringify(src.history || []), n: src.rows.length, chunks: n, at: Date.now()});
+    await db.doc('emp/meta').set({source: src.source, loaded: src.loaded, history: JSON.stringify(src.history || []), n: src.rows.length, chunks: n, at: src.savedAt});
   } catch (e) { flag(e); }
 }
 async function clearEmp() { local.del(L.emp); try { await drop_('emp/meta'); } catch (e) { flag(e); } }
@@ -293,7 +300,7 @@ function applyCfg(c) {
 function mergedSbu() { return Object.assign({}, S.DEFAULTS.sbuCC, Object.fromEntries(Object.entries(sbuSaved).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), v]))); }
 function mergedCost() { return SEED.map(x => cnSaved[x.costname] ? {costname: x.costname, ...cnSaved[x.costname]} : x).concat(Object.entries(cnSaved).filter(([k]) => !SEED.some(x => x.costname === k)).map(([k, v]) => ({costname: k, ...v}))); }
 
-const PAGE_VERSION = '10';
+const PAGE_VERSION = '11';
 function checkVersion() {
   const cv = S.VERSION || 'old';
   if (cv !== PAGE_VERSION) {
@@ -304,12 +311,13 @@ function checkVersion() {
 async function boot() {
   checkVersion();
   const get = f => fetch(f + '?v=' + PAGE_VERSION, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error(f); return r.json(); });
-  const [b, d, s] = await Promise.all([get('emp_base.json').catch(() => ({source: 'none - upload the employee report', loaded: '-', rows: []})), get('dims.json'), get('seed_costname.json')]);
+  const [b, d, s] = await Promise.all([get('emp_base.json').catch(() => ({source: 'none - upload the employee report', loaded: '-', rows: []})).then(b => Object.assign({savedAt: 0, history: [], rows: []}, b)), get('dims.json'), get('seed_costname.json')]);
   BASE = b; DIMS = d; SEED = s;
   try { const st = await get('seed_staff.json'); STAFF = Object.fromEntries(Object.entries(st).map(([k, v]) => [k, new Set(v)])); } catch (e) { STAFF = {}; }
   try { TEAMS = new Map(Object.entries(await get('seed_teams.json'))); } catch (e) { TEAMS = new Map(); }
   try { const lt = await get('seed_lasttags.json'); LAST = lt.tags || {}; LASTFROM = lt.from || ''; } catch (e) { LAST = {}; }
-  empRows = BASE.rows; empSrc = BASE;
+  if (BASE.lasttags && Object.keys(BASE.lasttags).length) { LAST = BASE.lasttags; LASTFROM = BASE.lastfrom || LASTFROM; }
+  empRows = BASE.rows; empSrc = BASE.rows.length ? Object.assign({source: 'Master data'}, BASE) : BASE;
   loadLocal(); showEmp(); renderSettings(); run();
   const ok = await loadShared();
   mode = ok ? 'shared' : 'local';
@@ -322,9 +330,11 @@ async function boot() {
 }
 
 function showEmp() {
-  if (!empRows.length) { $('empName').textContent = 'Built-in report: empty - upload the employee report'; $('empInfo').textContent = 'The first upload becomes the built-in report. Later uploads update it.'; showMerge(); return; }
-  $('empName').textContent = 'Built-in report';
-  $('empInfo').textContent = empRows.length.toLocaleString() + ' employees · last updated ' + empSrc.loaded + ((empSrc.history && empSrc.history[0]) ? ' from ' + empSrc.history[0].file : '');
+  $('mDl').disabled = $('mGit').disabled = !empRows.length;
+  if (!empRows.length) { $('empName').textContent = 'Master data: empty - upload the employee report'; $('empInfo').textContent = 'The first upload becomes the master. Later uploads update it.'; showMerge(); return; }
+  $('empName').textContent = 'Master data';
+  const nf = Object.keys(overrides).length;
+  $('empInfo').textContent = empRows.length.toLocaleString() + ' employees · last updated ' + empSrc.loaded + ((empSrc.history && empSrc.history[0]) ? ' from ' + empSrc.history[0].file : (empSrc.file ? ' from ' + empSrc.file : '')) + ' · ' + nf + ' saved tagging fixes' + (mode === 'local' ? ' · kept in this browser' : '');
   showMerge();
 }
 $('empFile').addEventListener('change', async ev => {
@@ -333,6 +343,14 @@ $('empFile').addEventListener('change', async ev => {
     const wb = XLSX.read(await f.arrayBuffer(), {type: 'array'});
     const rows = S.parseEmployeeReport(wb);
     const m = mergeEmp(empRows || [], rows);
+    let nfix = 0;
+    const fs = wb.Sheets['Saved fixes'];
+    if (fs) for (const r of XLSX.utils.sheet_to_json(fs, {defval: ''})) {
+      const id = String(r.EmpID || '').trim(); if (!id || !r.CostCenter || !r.CostCenter2) continue;
+      const o = overrides[id];
+      if (!o || o.client !== r.ClientContract || o.cc !== r.CostCenter || o.cc2 !== r.CostCenter2) { await saveFix(id, {client: r.ClientContract || '', cc: r.CostCenter, cc2: r.CostCenter2, name: r.Name || ''}); nfix++; }
+    }
+    m.fixes = nfix;
     const today = new Date().toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
     const hist = [{file: f.name, date: today, added: m.added.length, changed: m.changed.length, same: m.same, kept: m.kept}].concat((empSrc && empSrc.history) || []).slice(0, 12);
     empRows = m.rows; empSrc = {source: 'Built-in report', loaded: today, rows: m.rows, history: hist};
@@ -343,6 +361,52 @@ $('empFile').addEventListener('change', async ev => {
   } catch (e) { $('empInfo').textContent = 'Could not read that file: ' + e.message; }
   ev.target.value = '';
 });
+/* ---------- master data download ---------- */
+const HEAD = ['CardNumber', 'Employee Code', 'Employment Status', 'Business Unit', 'SBU', 'Process', 'Product', 'Location', 'COSTNAME'];
+function saveBlob(name, blob) {
+  if (downloads) return downloads.save({filename: name, data: blob});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const stamp = () => { const d = new Date(); return d.getDate() + S.MONTHS[d.getMonth()].slice(0, 3) + d.getFullYear(); };
+function masterSheetRows() {
+  cfg.sbuCC = mergedSbu();
+  const emp = S.indexEmployees(empRows), cm = S.costMapFrom(mergedCost());
+  const ov = Object.fromEntries(Object.entries(overrides).map(([k, v]) => [k, {client: v.client, cc: v.cc, cc2: v.cc2}]));
+  const nm = new Map(); for (const r of regs) for (const x of (r.rows || [])) if (x.name) nm.set(x.id, x.name);
+  const ids = [...new Set(empRows.map(r => r[0]).concat(Object.keys(overrides)))];
+  return ids.map(id => {
+    const r = empRows.find(x => x[0] === id) || [id, '', '', '', '', '', '', '', ''];
+    const t = S.tagEmployee(id, emp, cfg, ov, cm, null, {});
+    const o = overrides[id];
+    return r.slice(0, 9).concat([nm.get(id) || (o && o.name) || '', t.client, t.cc, t.cc2, t.issues.length ? 'Check tagging: ' + t.issues.join('; ') : (t.source + (t.review ? ' - ' + t.review : '')), o ? 'Yes' : '', LAST[id] ? LAST[id].join(' | ') : '']);
+  });
+}
+$('mDl').addEventListener('click', async () => {
+  try {
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([HEAD.concat(['Name (from pay registers)', 'ClientContract', 'CostCenter', 'CostCenter2', 'Tagged by', 'Saved fix', 'Tagging in last JV'])].concat(masterSheetRows()));
+    ws['!cols'] = [10, 12, 14, 14, 16, 10, 10, 18, 24, 26, 26, 18, 22, 34, 9, 50].map(w => ({wch: w}));
+    ws['!autofilter'] = {ref: 'A1:P1'};
+    XLSX.utils.book_append_sheet(wb, ws, 'Master');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.entries(overrides).sort().map(([id, o]) => ({EmpID: id, Name: o.name || '', ClientContract: o.client || '', CostCenter: o.cc || '', CostCenter2: o.cc2 || '', Saved: o.at ? new Date(o.at).toLocaleDateString('en-GB') : ''})), {header: ['EmpID', 'Name', 'ClientContract', 'CostCenter', 'CostCenter2', 'Saved']}), 'Saved fixes');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.entries(mergedSbu()).sort().map(([k, v]) => ({SBU: k, CostCenter: v}))), 'SBU to CostCenter');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(((empSrc && empSrc.history) || []).map(h => ({Date: h.date, File: h.file, 'New staff': h.added, Updated: h.changed}))), 'Update history');
+    const name = 'Salary JV master data ' + stamp() + '.xlsx';
+    await saveBlob(name, new Blob([XLSX.write(wb, {bookType: 'xlsx', type: 'array'})], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    $('mMsg').textContent = 'Saved ' + name + '. You can edit tagging in the Saved fixes sheet and upload the file back with "Upload new report".';
+  } catch (e) { $('mMsg').textContent = 'Could not save: ' + (e && (e.message || e.code) || e); }
+});
+$('mGit').addEventListener('click', async () => {
+  try {
+    const out = {source: (empSrc && empSrc.source) || 'Master data', loaded: (empSrc && empSrc.loaded) || '', file: (empSrc && empSrc.history && empSrc.history[0] && empSrc.history[0].file) || (empSrc && empSrc.file) || '',
+      savedAt: Date.now(), fields: ['card', 'code', 'status', 'bu', 'sbu', 'process', 'product', 'location', 'costname'], rows: empRows,
+      history: (empSrc && empSrc.history) || [], fixes: Object.fromEntries(Object.entries(overrides).map(([k, v]) => [k, {client: v.client || '', cc: v.cc || '', cc2: v.cc2 || '', at: v.at || 0}])),
+      sbu: Object.fromEntries(Object.entries(sbuSaved).filter(([, v]) => v)), costname: cnSaved, lasttags: LAST, lastfrom: LASTFROM};
+    await saveBlob('emp_base.json', new Blob([JSON.stringify(out)], {type: 'application/json'}));
+    $('mMsg').textContent = 'Saved emp_base.json. Upload it to GitHub (replace the old one) so every PC and browser starts from this master.';
+  } catch (e) { $('mMsg').textContent = 'Could not save: ' + (e && (e.message || e.code) || e); }
+});
+
 /* A new report never replaces the built-in one: it updates employees already there and adds new ones.
    Employees missing from the new file are kept as they were. */
 const FIELDS = ['Employee code', 'Status', 'Business unit', 'SBU', 'Process', 'Product', 'Location', 'COSTNAME'];
@@ -368,7 +432,7 @@ function showMerge() {
   let html = '';
   if (lastMerge) {
     const m = lastMerge;
-    html += `<p class="small" style="margin:8px 0 4px"><b>Last upload:</b> ${m.added.length} new employees added · ${m.changed.length} employees updated · ${m.same} unchanged · ${m.kept} not in the file (kept as before).</p>`;
+    html += `<p class="small" style="margin:8px 0 4px"><b>Last upload:</b> ${m.added.length} new employees added · ${m.changed.length} employees updated · ${m.same} unchanged · ${m.kept} not in the file (kept as before)${m.fixes ? ' · ' + m.fixes + ' tagging fixes taken from the file' : ''}. Used from the next pay register.</p>`;
     if (m.added.length || m.changed.length) {
       const lines = m.added.slice(0, 300).map(r => `<tr><td>${esc(r[0])}</td><td>New</td><td>${esc([r[5], r[6], r[7], r[8]].filter(Boolean).join(' · '))}</td></tr>`)
         .concat(m.changed.slice(0, 300).map(c => `<tr><td>${esc(c.id)}</td><td>Updated</td><td>${c.diff.map(d => esc(d.field + ': ' + (d.from || '(blank)') + ' → ' + (d.to || '(blank)'))).join('<br>')}</td></tr>`));
