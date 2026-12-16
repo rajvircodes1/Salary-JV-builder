@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta http-equiv="Cache-Control" content="no-cache">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Salary JV builder</title>
@@ -36,8 +37,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<details id="ver"><summary id="verText">Version 8 · 16 Dec 2026</summary>
+<details id="ver"><summary id="verText">Version 9 · 16 Dec 2026</summary>
 <ul>
+<li><b>v9 · 16 Dec 2026</b>: the page always loads the matching core.js and lists, so an old copy kept by the browser is never used after an update.</li>
 <li><b>v8 · 16 Dec 2026</b>: also reads split payroll files (e.g. OCT-B2-DMM.xlsx, NOV_B1_IDMM.xlsx, Salary Register_Nov'26-B2 - MERIDIAN.xlsx) taking B1 / B2 from the file name; files for the same batch are merged into one JV per group: entity files (DMM, Meridian, Inno, IDMM) are used over an All file, and copies are used only when nothing else is loaded; staff in two used files are counted once.</li>
 <li><b>v7 · 16 Dec 2026</b>: reads Salary Register workbooks (B1 / B2 tabs): B1 on cycle 1-15 = salary, B1 off cycle 1-15 = first incentive batch, B2 off cycle 16-30 = second incentive batch; split by entity (IDES, IDMM, IES, SMS = IDMM; DMM = Meydan; Meridian); register tags used for staff not in the employee report.</li>
 <li><b>v6 · 15 Dec 2026</b>: rules checked against Aug-Oct 2026 JVs; tagging by business unit, SM, product, location and Process; salary = Net less other items; IDMM incentives through 22010109; Back Office and BOU groups; staff lists for group detection; version label.</li>
@@ -178,7 +180,7 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="core.js"></script>
+<script src="core.js?v=9"></script>
 <script>
 {
 const S = window.SalJV, $ = id => document.getElementById(id);
@@ -266,7 +268,7 @@ function applyCfg(c) {
 function mergedSbu() { return Object.assign({}, S.DEFAULTS.sbuCC, Object.fromEntries(Object.entries(sbuSaved).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), v]))); }
 function mergedCost() { return SEED.map(x => cnSaved[x.costname] ? {costname: x.costname, ...cnSaved[x.costname]} : x).concat(Object.entries(cnSaved).filter(([k]) => !SEED.some(x => x.costname === k)).map(([k, v]) => ({costname: k, ...v}))); }
 
-const PAGE_VERSION = '8';
+const PAGE_VERSION = '9';
 function checkVersion() {
   const cv = S.VERSION || 'old';
   if (cv !== PAGE_VERSION) {
@@ -276,7 +278,7 @@ function checkVersion() {
 }
 async function boot() {
   checkVersion();
-  const get = f => fetch(f).then(r => { if (!r.ok) throw new Error(f); return r.json(); });
+  const get = f => fetch(f + '?v=' + PAGE_VERSION, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error(f); return r.json(); });
   const [b, d, s] = await Promise.all([get('emp_base.json').catch(() => ({source: 'none - upload the employee report', loaded: '-', rows: []})), get('dims.json'), get('seed_costname.json')]);
   BASE = b; DIMS = d; SEED = s;
   try { const st = await get('seed_staff.json'); STAFF = Object.fromEntries(Object.entries(st).map(([k, v]) => [k, new Set(v)])); } catch (e) { STAFF = {}; }
