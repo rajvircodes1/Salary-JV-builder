@@ -288,7 +288,7 @@
       return t;
     }
     if (opts.agencyOnly) { t.cc = 'DXB Support IDCB'; t.cc2 = 'DXB Support IDCB'; t.source = 'Agency fee only (no salary paid)'; return t; }
-    if (!e) { t.issues.push('Not in employee report'); return t; }
+    if (!e) { t.issues.push('Not in master data (employee report) - pick the tagging once'); return t; }
     const bank = U(e.process), bu = U(e.bu), sbu = U(e.sbu);
     t.client = cfg.processClient[bank] || '';
     const cm = e.costname ? costMap.get(norm(e.costname)) : null;
@@ -571,6 +571,6 @@
     return m;
   }
 
-  const VERSION = '10';
+  const VERSION = '11';
   G.SalJV = { VERSION, DEFAULTS, mergeBatches, filePriority, isBatchWorkbook, parseBatchWorkbook, monthYearOf, norm, r2, parseEmployeeReport, indexEmployees, parseRegister, detectGroup, tagEmployee, productKind, build, writeWorkbook, costMapFrom, MONTHS };
 })(typeof window !== 'undefined' ? window : globalThis);
